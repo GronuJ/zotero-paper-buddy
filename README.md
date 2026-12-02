@@ -15,7 +15,7 @@ Supports Zotero 7 to 10.
 - **Figures and tables.** Draw an image annotation around a figure, write your question as the comment, and the model sees the image itself.
 - **Whole-paper context.** The paper's full text goes along with each question. With Claude it is prompt-cached, so follow-up questions on the same paper cost much less.
 - **Notes.** All Q&A on a paper is mirrored into a "Claude Q&A" child note.
-- **Share a reviewed paper.** **Export PDF with answers…** saves a copy of the PDF with your highlights, where each question's comment also holds the answers. Whoever opens it sees them as notes at the passages, in any PDF viewer.
+- **Share a reviewed paper.** **Export PDF with answers…** saves a copy of the PDF with your highlights and the questions and answers in a margin next to them, readable in any PDF viewer.
 - **Model picker.** Switch models from a dropdown in the panel or in Settings. It lists Claude models, the models in your [pi](https://pi.dev) config, and the models your OpenAI-compatible URL offers.
 
 ## Installation
@@ -81,19 +81,9 @@ API keys are stored in Zotero's password manager: one for Anthropic, and one for
 
 **Delete.** **Delete** under an answer removes the question, its answers and the highlight itself from the PDF, after you confirm. This can't be undone, and the deletion syncs.
 
-**Share with a colleague.** Click **Export PDF with answers…** at the bottom of the panel and choose where to save. The copy has all your annotations. For answered questions, the comment reads like this:
+**Share with a colleague.** Click **Export PDF with answers…** at the bottom of the panel and choose where to save. The copy gets a column on the right of each page, with each question and its answers in a box next to the highlighted passage, linked to it by a dashed line, much like comments in Word. It reads in any PDF viewer without opening pop-up notes. The copy also has all your other annotations, in every color, so check that before you send it.
 
-```
-Is this methodology sound?
-
-AI answer (glm-5.3-flash):
-Mostly. The sample is small (n = 12, p. 8), so ...
-
-Follow-up: What would you change?
-
-AI answer (glm-5.3-flash):
-...
-```
+If a page has more Q&A than fits next to it, the text gets smaller, and as a last resort a box is cut short; the full conversation is then also in that highlight's comment. Rotated pages get no column, and their answers go into the comments.
 
 Your annotations in Zotero are not changed. Zotero's own **File › Export PDF…** still exports them without the answers.
 
@@ -126,4 +116,4 @@ Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBU
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Includes [pdf-lib](https://github.com/Hopding/pdf-lib) 1.17.1 (MIT) for the PDF export.

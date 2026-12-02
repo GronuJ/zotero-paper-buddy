@@ -81,6 +81,12 @@ Zotero.ClaudePaperBuddy = {
 			Zotero.logError(e);
 		}
 		await this.loadPiModels();
+		try {
+			this.panelCSS = await Zotero.File.getContentsFromURLAsync(rootURI + "content/panel.css");
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
 
 		try {
 			Zotero.ftl?.addResourceIds?.([this.FTL]);
@@ -147,13 +153,13 @@ Zotero.ClaudePaperBuddy = {
 	onMainWindowLoad(win) {
 		win.MozXULElement.insertFTLIfNeeded(this.FTL);
 		let doc = win.document;
-		if (!doc.getElementById("cpb-stylesheet")) {
-			let link = doc.createElementNS(this.HTML_NS, "link");
-			link.id = "cpb-stylesheet";
-			link.rel = "stylesheet";
-			link.href = "chrome://claudepaperbuddy/content/panel.css";
-			doc.documentElement.appendChild(link);
-		}
+		// Inline instead of <link>: Gecko caches linked chrome stylesheets until Zotero restarts,
+		// so after an update the panel would keep the old styles
+		doc.getElementById("cpb-stylesheet")?.remove();
+		let style = doc.createElementNS(this.HTML_NS, "style");
+		style.id = "cpb-stylesheet";
+		style.textContent = this.panelCSS || "";
+		doc.documentElement.appendChild(style);
 	},
 
 	onMainWindowUnload(win) {
@@ -1766,8 +1772,65 @@ Zotero.ClaudePaperBuddy = {
 		return parts.join("\n\n");
 	},
 
-	// Same as Zotero's File › Export PDF, except that answered questions carry their answers
-	// in the comment. The annotations in Zotero are not changed.
+	// pdf-lib and the margin note layout, loaded the first time they're needed
+	pdfTools() {
+		if (!this._pdfTools) {
+			let scope = {};
+			Services.scriptloader.loadSubScript(this.rootURI + "content/lib/pdf-lib.min.js", scope);
+			Services.scriptloader.loadSubScript(this.rootURI + "content/margin-notes.js", scope);
+			this._pdfTools = { PDFLib: scope.PDFLib, MarginNotes: scope.CPBMarginNotes };
+		}
+		return this._pdfTools;
+	},
+
+	// The boxes drawn in the margin next to an answered highlight
+	marginBlocks(annotation, thread) {
+		let comment = (annotation.annotationComment || "").replace(/<\/?(i|b|sub|sup)>/g, "").trim();
+		let blocks = [];
+		thread.messages.forEach((m, i) => {
+			if (m.role === "user") {
+				blocks.push({ style: "question", text: i === 0 ? (comment || m.content) : m.content });
+			}
+			else {
+				blocks.push({ style: "label", text: `AI answer · ${this.answererName(m.model)}` });
+				blocks.push({ style: "answer", text: this.markdownToText(m.content) });
+			}
+		});
+		return blocks;
+	},
+
+	// Adds a margin column with the Q&A next to each answered highlight. Returns the new PDF
+	// bytes and which highlights got a complete box.
+	async addMarginNotes(bytes, annotations) {
+		let notes = [];
+		for (let a of annotations) {
+			let thread = this.getThread(this.threadID(a));
+			if (!thread || !thread.messages.some(m => m.role === "assistant")) continue;
+			let position;
+			try {
+				position = JSON.parse(a.annotationPosition);
+			}
+			catch (e) {
+				continue;
+			}
+			if (!Array.isArray(position?.rects) || !position.rects.length) continue;
+			notes.push({
+				key: a.key,
+				pageIndex: position.pageIndex,
+				rects: position.rects,
+				color: a.annotationColor,
+				blocks: this.marginBlocks(a, thread),
+			});
+		}
+		if (!notes.length) return { bytes, complete: new Set(), total: 0 };
+		let { PDFLib, MarginNotes } = this.pdfTools();
+		let result = await MarginNotes.add(PDFLib, bytes, notes);
+		let complete = new Set([...result.placed].filter(key => !result.partial.has(key)));
+		return { bytes: result.bytes, complete, total: notes.length };
+	},
+
+	// Like Zotero's File › Export PDF, with the questions and answers drawn in a margin next to
+	// the highlights. The annotations in Zotero are not changed.
 	async writeAnnotatedPDF(attachment, path) {
 		let worker = Zotero.PDFWorker;
 		if (typeof worker?._query !== "function" || typeof worker?._enqueue !== "function") {
@@ -1775,13 +1838,26 @@ Zotero.ClaudePaperBuddy = {
 		}
 		let source = await attachment.getFilePathAsync();
 		if (!source) throw this.userError("The PDF file is missing.");
-		let annotations = attachment.getAnnotations()
-			.filter(a => !a.annotationIsExternal)
+		let items = attachment.getAnnotations().filter(a => !a.annotationIsExternal);
+		let sourceBytes = await IOUtils.read(source);
+		let margin = { bytes: sourceBytes, complete: new Set(), total: 0, failed: false };
+		try {
+			margin = { ...(await this.addMarginNotes(sourceBytes, items)), failed: false };
+		}
+		catch (e) {
+			// For example an encrypted PDF. Export with the answers in the comments only.
+			Zotero.logError(e);
+			margin.failed = true;
+		}
+		let annotations = items
 			.map(a => ({
 				id: a.key,
 				type: a.annotationType,
 				authorName: a.annotationAuthorName || Zotero.Users.getName(a.createdByUserID) || "",
-				comment: this.exportComment(a),
+				// A highlight with a complete box in the margin keeps just the question as its comment
+				comment: margin.complete.has(a.key)
+					? (a.annotationComment || "").replace(/<\/?(i|b|sub|sup)>/g, "")
+					: this.exportComment(a),
 				color: a.annotationColor,
 				position: JSON.parse(a.annotationPosition),
 				dateModified: Zotero.Date.sqlToISO8601(a.dateModified),
@@ -1789,9 +1865,8 @@ Zotero.ClaudePaperBuddy = {
 			}));
 		// The worker action was renamed in Zotero 10; the data it takes is the same
 		let action = parseInt(Zotero.version, 10) >= 10 ? "pdf.writeAnnotations" : "export";
-		return worker._enqueue(async () => {
-			let bytes = await IOUtils.read(source);
-			let buf = new Uint8Array(bytes).buffer;
+		let written = await worker._enqueue(async () => {
+			let buf = new Uint8Array(margin.bytes).buffer;
 			// Never leave Zotero's shared PDF queue waiting on us
 			let timer;
 			let timeout = new Promise((resolve, reject) => {
@@ -1808,6 +1883,7 @@ Zotero.ClaudePaperBuddy = {
 			await IOUtils.write(path, new Uint8Array(res.buf));
 			return annotations.length;
 		}, true);
+		return { annotations: written, ...margin };
 	},
 
 	async exportPDF(item, win) {
@@ -1825,8 +1901,16 @@ Zotero.ClaudePaperBuddy = {
 			let path = fp.file;
 			this.exportStatus.set(item.id, { text: "Exporting…" });
 			this.refreshSections();
-			await this.writeAnnotatedPDF(attachment, path);
-			this.exportStatus.set(item.id, { text: "Saved " + PathUtils.filename(path) + ".", path });
+			let result = await this.writeAnnotatedPDF(attachment, path);
+			let text = "Saved " + PathUtils.filename(path) + ".";
+			if (result.failed) {
+				text += " The answers couldn't be drawn in the margin, so they're in the highlights' comments.";
+			}
+			else if (result.complete.size < result.total) {
+				let n = result.total - result.complete.size;
+				text += ` ${n} ${n === 1 ? "answer didn't" : "answers didn't"} fully fit in the margin; the full text is in the highlight's comment.`;
+			}
+			this.exportStatus.set(item.id, { text, path });
 		}
 		catch (e) {
 			Zotero.logError(e);
