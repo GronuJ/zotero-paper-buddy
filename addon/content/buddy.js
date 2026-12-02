@@ -82,7 +82,10 @@ Zotero.ClaudePaperBuddy = {
 		}
 		await this.loadPiModels();
 		try {
-			this.panelCSS = await Zotero.File.getContentsFromURLAsync(rootURI + "content/panel.css");
+			let url = "chrome://claudepaperbuddy/content/panel.css";
+			this.panelCSS = Zotero.File.getResourceAsync
+				? await Zotero.File.getResourceAsync(url)
+				: Zotero.File.getResource(url);
 		}
 		catch (e) {
 			Zotero.logError(e);
@@ -156,9 +159,18 @@ Zotero.ClaudePaperBuddy = {
 		// Inline instead of <link>: Gecko caches linked chrome stylesheets until Zotero restarts,
 		// so after an update the panel would keep the old styles
 		doc.getElementById("cpb-stylesheet")?.remove();
-		let style = doc.createElementNS(this.HTML_NS, "style");
+		let style;
+		if (this.panelCSS) {
+			style = doc.createElementNS(this.HTML_NS, "style");
+			style.textContent = this.panelCSS;
+		}
+		else {
+			// Couldn't read the file; a cached stylesheet beats none
+			style = doc.createElementNS(this.HTML_NS, "link");
+			style.rel = "stylesheet";
+			style.href = "chrome://claudepaperbuddy/content/panel.css";
+		}
 		style.id = "cpb-stylesheet";
-		style.textContent = this.panelCSS || "";
 		doc.documentElement.appendChild(style);
 	},
 

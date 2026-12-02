@@ -23,6 +23,7 @@ var CPBMarginNotes = {
 		"α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta", "ε": "epsilon", "θ": "theta",
 		"λ": "lambda", "μ": "mu", "π": "pi", "ρ": "rho", "σ": "sigma", "τ": "tau", "φ": "phi",
 		"χ": "chi", "ψ": "psi", "ω": "omega", "Δ": "Delta", "Σ": "Sigma", "Ω": "Omega",
+		"ł": "l", "Ł": "L", "ı": "i", "đ": "d", "Đ": "D", "ħ": "h", "ŀ": "l",
 		"√": "sqrt", "∞": "inf", "∑": "sum", "∈": "in", "∀": "for all", "∃": "exists",
 	},
 
@@ -211,14 +212,15 @@ var CPBMarginNotes = {
 	// Last resort: smallest font, top to bottom, cutting boxes short where the page runs out
 	layoutTruncated(sorted, area, size, fonts, charset) {
 		let textWidth = area.width - 2 * this.PAD - 3;
+		let all = sorted.map(({ note }) => this.boxLines(note, size, textWidth, fonts, charset));
+		// The least a box needs: its first few lines and the "more in the comment" line
+		let least = all.map(lines => this.measure(lines.slice(0, 4)) + size * 1.28 + 2 + this.GAP);
 		let items = [];
 		let floor = area.top;
-		let remaining = sorted.length;
-		for (let { note, anchor } of sorted) {
-			// Leave each later box room for at least a few lines
-			let reserve = (remaining - 1) * (2 * this.PAD + size * 1.28 * 3 + this.GAP);
-			remaining--;
-			let lines = this.boxLines(note, size, textWidth, fonts, charset);
+		sorted.forEach(({ note, anchor }, i) => {
+			// Leave every later box room for at least that much
+			let reserve = least.slice(i + 1).reduce((a, b) => a + b, 0);
+			let lines = all[i];
 			let top = Math.min(anchor.top + 2, floor);
 			let room = top - Math.max(area.bottom, area.bottom + reserve);
 			let truncated = false;
@@ -229,13 +231,13 @@ var CPBMarginNotes = {
 			if (truncated) {
 				// Make room for the note that says where the rest is
 				while (lines.length && this.measure(lines) + size * 1.28 > room) lines.pop();
-				if (lines.length < 2) continue;
+				if (lines.length < 2) return;
 				lines.push({ text: "(More in this highlight's comment.)", font: fonts.regular, size: size - 1, shade: 0.45, before: 2, height: size * 1.28 });
 			}
 			let height = this.measure(lines);
 			items.push({ note, anchor, lines, height, size, top, truncated });
 			floor = top - height - this.GAP;
-		}
+		});
 		return { items, fits: true };
 	},
 
