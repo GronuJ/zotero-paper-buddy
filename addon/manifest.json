@@ -5,8 +5,8 @@
   "description": "Ask an AI model about the passages you highlight. Answers appear next to the paper, and you can share them as a PDF.",
   "author": "Jost",
   "icons": {
-    "48": "content/icons/buddy-color.svg",
-    "96": "content/icons/buddy-color.svg"
+    "48": "content/icons/app-icon.svg",
+    "96": "content/icons/app-icon.svg"
   },
   "applications": {
     "zotero": {

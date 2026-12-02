@@ -1,3 +1,5 @@
+<img src="addon/content/icons/app-icon.svg" width="88" alt="Paper Buddy icon">
+
 # Paper Buddy for Zotero
 
 **Highlight a passage, ask your question, and read the answer right next to the paper.**
