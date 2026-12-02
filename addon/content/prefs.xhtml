@@ -2,107 +2,179 @@
 	<html:link rel="localization" href="paper-buddy.ftl"/>
 </linkset>
 <vbox id="pb-prefs" class="main-section">
-	<groupbox>
-		<label><html:h2>Provider</html:h2></label>
-		<radiogroup id="pb-provider" preference="extensions.paperbuddy.provider">
-			<radio value="anthropic" label="Anthropic (Claude)"/>
-			<radio value="openai" label="OpenAI-compatible (GWDG SAIA, Ollama, …)"/>
-		</radiogroup>
+	<!-- Inline so an update never shows stale styles from Gecko's stylesheet cache -->
+	<html:style>
+		/* The display rules below would otherwise override the hidden attribute */
+		#pb-prefs [hidden] {
+			display: none !important;
+		}
+		#pb-prefs .pb-grid {
+			display: grid;
+			grid-template-columns: minmax(7.5em, max-content) minmax(0, 1fr);
+			column-gap: 12px;
+			row-gap: 8px;
+			align-items: center;
+			margin-block: 6px;
+		}
+		#pb-prefs .pb-grid > label {
+			margin: 0;
+		}
+		#pb-prefs .pb-grid > .pb-full {
+			grid-column: 2;
+		}
+		#pb-prefs .pb-row {
+			display: flex;
+			align-items: center;
+			gap: 6px;
+			min-width: 0;
+		}
+		#pb-prefs .pb-grow {
+			flex: 1 1 0;
+			min-width: 0;
+			margin-inline: 0;
+		}
+		#pb-prefs .pb-hint {
+			margin: 0;
+			color: var(--fill-secondary);
+			font-size: 0.92em;
+		}
+		#pb-prefs .pb-hint:empty {
+			display: none;
+		}
+		#pb-prefs .pb-link {
+			margin: 2px 0 0;
+			color: var(--accent-blue, -moz-nativehyperlinktext);
+			cursor: pointer;
+			align-self: start;
+		}
+		#pb-prefs .pb-link:hover {
+			text-decoration: underline;
+		}
+		#pb-prefs .pb-manual {
+			margin-top: 6px;
+			padding: 4px 0 4px 12px;
+			border-inline-start: 2px solid var(--fill-quinary, #ddd);
+		}
+		#pb-prefs .pb-section-intro {
+			margin: 0 0 4px;
+		}
+		#pb-prefs textarea {
+			width: 100%;
+			box-sizing: border-box;
+			margin-top: 6px;
+			font: inherit;
+		}
+		#pb-prefs checkbox {
+			margin-block: 3px;
+		}
+	</html:style>
+
+	<groupbox aria-labelledby="pb-model-title">
+		<label><html:h2 id="pb-model-title">Model</html:h2></label>
+		<html:div class="pb-grid">
+			<label control="pb-model-picker" value="Model"/>
+			<html:div class="pb-row">
+				<menulist id="pb-model-picker" class="pb-grow" sizetopopup="none" native="true" aria-label="Model">
+					<menupopup/>
+				</menulist>
+				<button id="pb-model-refresh" label="Refresh list"/>
+			</html:div>
+			<description id="pb-model-status" class="pb-hint pb-full"/>
+
+			<label id="pb-effort-label" control="pb-effort" value="Effort"/>
+			<html:div id="pb-effort-row" class="pb-row">
+				<menulist id="pb-effort" native="true" preference="extensions.paperbuddy.effort">
+					<menupopup>
+						<menuitem value="low" label="Low: fastest and cheapest"/>
+						<menuitem value="medium" label="Medium"/>
+						<menuitem value="high" label="High (recommended)"/>
+						<menuitem value="xhigh" label="Extra high"/>
+						<menuitem value="max" label="Max: most thorough"/>
+					</menupopup>
+				</menulist>
+				<description class="pb-hint">How much Claude thinks before answering</description>
+			</html:div>
+		</html:div>
+
+		<label id="pb-manual-toggle" class="pb-link" value="Set up a model by hand…" role="button" tabindex="0"/>
+		<vbox id="pb-manual" class="pb-manual" hidden="true">
+			<html:div class="pb-grid">
+				<label value="Provider"/>
+				<radiogroup id="pb-provider" orient="horizontal" preference="extensions.paperbuddy.provider">
+					<radio value="anthropic" label="Anthropic"/>
+					<radio value="openai" label="OpenAI-compatible"/>
+				</radiogroup>
+
+				<label id="pb-openai-url-label" control="pb-openai-url" value="Server URL"/>
+				<html:input id="pb-openai-url" type="text" placeholder="https://chat-ai.academiccloud.de/v1" preference="extensions.paperbuddy.openaiBaseURL"/>
+
+				<label id="pb-anthropic-model-label" control="pb-anthropic-model" value="Model ID"/>
+				<html:input id="pb-anthropic-model" type="text" placeholder="claude-opus-5-5" preference="extensions.paperbuddy.anthropicModel"/>
+
+				<label id="pb-openai-model-label" control="pb-openai-model" value="Model ID"/>
+				<html:input id="pb-openai-model" type="text" placeholder="glm-5.3-flash" preference="extensions.paperbuddy.openaiModel"/>
+			</html:div>
+			<description class="pb-hint">For SAIA, Ollama (http://localhost:11434/v1), llama.cpp or any other server with an OpenAI-style API, choose OpenAI-compatible, enter its URL and click Refresh list.</description>
+		</vbox>
 	</groupbox>
 
-	<groupbox>
-		<label><html:h2>Model</html:h2></label>
-		<hbox align="center" style="gap: 6px;">
-			<label control="pb-model-picker" value="Model:" style="min-width: 150px;"/>
-			<menulist id="pb-model-picker" sizetopopup="none" style="flex: 1; min-width: 0;" aria-label="Model">
-				<menupopup/>
-			</menulist>
-			<button id="pb-model-refresh" label="Refresh list"/>
-		</hbox>
-		<label id="pb-model-status"/>
-		<description id="pb-model-help" style="margin-bottom: 10px;">Lists Claude models and the models in your pi config (~/.pi/agent/models.json). Refresh list also asks the OpenAI-compatible URL which models it offers. Picking one fills in the fields below, or type any model ID there yourself.</description>
-		<hbox align="center" style="gap: 6px;">
-			<label control="pb-anthropic-model" value="Claude model:" style="min-width: 150px;"/>
-			<html:input id="pb-anthropic-model" type="text" style="flex: 1;" preference="extensions.paperbuddy.anthropicModel"/>
-		</hbox>
-		<hbox align="center" style="gap: 6px; margin-top: 4px;">
-			<label control="pb-effort" value="Effort:" style="min-width: 150px;"/>
-			<menulist id="pb-effort" preference="extensions.paperbuddy.effort">
-				<menupopup>
-					<menuitem value="low" label="Low (fastest, cheapest)"/>
-					<menuitem value="medium" label="Medium"/>
-					<menuitem value="high" label="High (recommended)"/>
-					<menuitem value="xhigh" label="Extra high"/>
-					<menuitem value="max" label="Max"/>
-				</menupopup>
-			</menulist>
-		</hbox>
-		<hbox align="center" style="gap: 6px; margin-top: 10px;">
-			<label control="pb-openai-url" value="OpenAI-compatible URL:" style="min-width: 150px;"/>
-			<html:input id="pb-openai-url" type="text" style="flex: 1;" preference="extensions.paperbuddy.openaiBaseURL"/>
-		</hbox>
-		<hbox align="center" style="gap: 6px; margin-top: 4px;">
-			<label control="pb-openai-model" value="OpenAI-compatible model:" style="min-width: 150px;"/>
-			<html:input id="pb-openai-model" type="text" style="flex: 1;" preference="extensions.paperbuddy.openaiModel"/>
-		</hbox>
-	</groupbox>
-
-	<groupbox>
-		<label><html:h2>API key</html:h2></label>
-		<description id="pb-key-help">Your key is stored in Zotero's password manager, not in the settings file. Anthropic has one key; for OpenAI-compatible APIs, each URL keeps its own key. Local servers (localhost) work without one.</description>
-		<hbox align="center" style="gap: 6px; margin-top: 6px;">
-			<html:input id="pb-key" type="password" style="flex: 1; min-width: 260px;" placeholder="Paste your API key" aria-label="API key"/>
-			<button id="pb-key-save" label="Save key"/>
+	<groupbox aria-labelledby="pb-key-title">
+		<label><html:h2 id="pb-key-title">API key</html:h2></label>
+		<description id="pb-key-for" class="pb-section-intro"/>
+		<html:div class="pb-row">
+			<html:input id="pb-key" class="pb-grow" type="password" placeholder="Paste your API key" aria-label="API key"/>
+			<button id="pb-key-save" label="Save"/>
 			<button id="pb-key-test" label="Test"/>
-		</hbox>
-		<label id="pb-key-status" style="margin-top: 4px;"/>
+		</html:div>
+		<description id="pb-key-status" class="pb-hint" style="margin-top: 6px;"/>
 	</groupbox>
 
-	<groupbox>
-		<label><html:h2>Questions</html:h2></label>
-		<hbox align="center" style="gap: 6px;">
-			<label control="pb-color" value="Question color:" style="min-width: 150px;"/>
-			<menulist id="pb-color" preference="extensions.paperbuddy.color">
+	<groupbox aria-labelledby="pb-questions-title">
+		<label><html:h2 id="pb-questions-title">Questions</html:h2></label>
+		<html:div class="pb-grid">
+			<label control="pb-color" value="Question color"/>
+			<html:div class="pb-row">
+				<menulist id="pb-color" native="true" preference="extensions.paperbuddy.color">
+					<menupopup>
+						<menuitem value="#ffd400" label="Yellow"/>
+						<menuitem value="#ff6666" label="Red"/>
+						<menuitem value="#5fb236" label="Green"/>
+						<menuitem value="#2ea8e5" label="Blue"/>
+						<menuitem value="#a28ae5" label="Purple"/>
+						<menuitem value="#e56eee" label="Magenta"/>
+						<menuitem value="#f19837" label="Orange"/>
+						<menuitem value="#aaaaaa" label="Gray"/>
+					</menupopup>
+				</menulist>
+				<description class="pb-hint">Commented highlights in this color become questions</description>
+			</html:div>
+
+			<label control="pb-length" value="Answer length"/>
+			<menulist id="pb-length" native="true" preference="extensions.paperbuddy.answerLength" style="justify-self: start;">
 				<menupopup>
-					<menuitem value="#ffd400" label="Yellow"/>
-					<menuitem value="#ff6666" label="Red"/>
-					<menuitem value="#5fb236" label="Green"/>
-					<menuitem value="#2ea8e5" label="Blue"/>
-					<menuitem value="#a28ae5" label="Purple"/>
-					<menuitem value="#e56eee" label="Magenta"/>
-					<menuitem value="#f19837" label="Orange"/>
-					<menuitem value="#aaaaaa" label="Gray"/>
-				</menupopup>
-			</menulist>
-		</hbox>
-		<hbox align="center" style="gap: 6px;">
-			<label control="pb-length" value="Answer length:" style="min-width: 150px;"/>
-			<menulist id="pb-length" preference="extensions.paperbuddy.answerLength">
-				<menupopup>
-					<menuitem value="short" label="Short (2-4 sentences)"/>
-					<menuitem value="medium" label="Medium (one paragraph or a short list)"/>
+					<menuitem value="short" label="Short: 2–4 sentences"/>
+					<menuitem value="medium" label="Medium: a paragraph"/>
 					<menuitem value="detailed" label="Detailed"/>
 				</menupopup>
 			</menulist>
-		</hbox>
-		<checkbox id="pb-auto" label="Send questions automatically (about 6 seconds after I stop typing the comment)" preference="extensions.paperbuddy.autoAsk"/>
-		<checkbox id="pb-fulltext" label="Send the whole paper as context" preference="extensions.paperbuddy.fullText"/>
-		<checkbox id="pb-note" label="Also save answers in a &quot;Paper Buddy Q&amp;A&quot; note on the paper" preference="extensions.paperbuddy.writeNote"/>
+		</html:div>
+		<checkbox id="pb-fulltext" native="true" label="Send the full text of the paper with each question" preference="extensions.paperbuddy.fullText"/>
+		<checkbox id="pb-note" native="true" label="Keep a “Paper Buddy Q&amp;A” note on each paper" preference="extensions.paperbuddy.writeNote"/>
+		<checkbox id="pb-auto" native="true" label="Ask automatically when I stop typing a comment" preference="extensions.paperbuddy.autoAsk"/>
 	</groupbox>
 
-	<groupbox>
-		<label><html:h2>Instructions for the model</html:h2></label>
-		<description>Leave empty to use the default instructions. The answer length setting is added either way.</description>
-		<html:textarea id="pb-system" rows="6" style="width: 100%; box-sizing: border-box; margin-top: 6px;" aria-label="Instructions for the model"></html:textarea>
+	<groupbox aria-labelledby="pb-system-title">
+		<label><html:h2 id="pb-system-title">Custom instructions</html:h2></label>
+		<description class="pb-section-intro">Optional. What you write here replaces the default instructions shown in the box. The answer length is added either way.</description>
+		<html:textarea id="pb-system" rows="5" aria-label="Custom instructions"></html:textarea>
 	</groupbox>
 
-	<groupbox>
-		<label><html:h2>Updates</html:h2></label>
-		<description>Zotero checks for new versions of the plugin about once a day and installs them automatically.</description>
-		<hbox align="center" style="gap: 6px; margin-top: 6px;">
-			<label id="pb-version"/>
+	<groupbox aria-labelledby="pb-updates-title">
+		<label><html:h2 id="pb-updates-title">Updates</html:h2></label>
+		<html:div class="pb-row">
+			<label id="pb-version" style="margin: 0;"/>
 			<button id="pb-update-check" label="Check for updates"/>
-		</hbox>
-		<label id="pb-update-status" style="margin-top: 4px;"/>
+		</html:div>
+		<description id="pb-update-status" class="pb-hint" style="margin-top: 6px;">Zotero also checks automatically about once a day.</description>
 	</groupbox>
 </vbox>

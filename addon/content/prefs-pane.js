@@ -10,13 +10,47 @@
 		return Zotero.Prefs.get(PREF + "provider", true) === "openai" ? "openai" : "anthropic";
 	}
 
+	// Labels show their value attribute, descriptions their text
 	function setLabel(id, text) {
-		let label = document.getElementById(id);
-		if (label) label.value = text;
+		let el = document.getElementById(id);
+		if (!el) return;
+		if (el.localName === "label") el.value = text;
+		else el.textContent = text;
+	}
+
+	const MODEL_HINT = "Claude models and the models from your pi config. Refresh list adds the models your server offers.";
+
+	// Only the fields for the current provider are shown
+	function updateVisibility() {
+		let anthropic = provider() === "anthropic";
+		for (let id of ["pb-effort-label", "pb-effort-row", "pb-anthropic-model-label", "pb-anthropic-model"]) {
+			document.getElementById(id).hidden = !anthropic;
+		}
+		for (let id of ["pb-openai-url-label", "pb-openai-url", "pb-openai-model-label", "pb-openai-model"]) {
+			document.getElementById(id).hidden = anthropic;
+		}
+	}
+
+	function showManual(open) {
+		document.getElementById("pb-manual").hidden = !open;
+		setLabel("pb-manual-toggle", open ? "Hide manual setup" : "Set up a model by hand…");
+	}
+
+	// Opens the manual setup when the current model isn't one the list knows
+	function currentModelIsListed() {
+		let b = buddy();
+		let current = b.choiceValue(b.currentChoice());
+		return !!b.currentChoice().model && b.modelChoices().some(c => c.group !== "Current setting" && b.choiceValue(c) === current);
 	}
 
 	function setStatus(text) {
 		setLabel("pb-key-status", text);
+	}
+
+	function showKeyOwner() {
+		let local = provider() === "openai" && buddy().isLocalURL(buddy().baseURL);
+		setLabel("pb-key-for", `For ${keyOwner()}. Stored in Zotero's password manager, not in the settings file.`
+			+ (local ? " Local servers usually don't need a key." : ""));
 	}
 
 	// Who the key field is for: Anthropic, or the host of the OpenAI-compatible URL
@@ -31,15 +65,13 @@
 	async function showKey() {
 		let input = document.getElementById("pb-key");
 		let key = await buddy().getAPIKey(provider());
+		showKeyOwner();
 		if (keyDirty) {
-			setStatus(`Click Save key to save it for ${keyOwner()}.`);
+			setStatus("Not saved yet. Click Save.");
 			return;
 		}
 		input.value = key;
-		let local = provider() === "openai" && buddy().isLocalURL(buddy().baseURL);
-		setStatus(key
-			? `A key is saved for ${keyOwner()}.`
-			: `No key saved for ${keyOwner()} yet.` + (local ? " A local server may not need one." : ""));
+		setStatus(key ? "A key is saved." : "No key saved yet.");
 	}
 
 	async function saveKey() {
@@ -47,7 +79,7 @@
 		try {
 			await buddy().setAPIKey(provider(), input.value);
 			keyDirty = false;
-			setStatus(input.value.trim() ? `Key saved for ${keyOwner()}.` : `Key removed for ${keyOwner()}.`);
+			setStatus(input.value.trim() ? "Key saved." : "Key removed.");
 		}
 		catch (e) {
 			Zotero.logError(e);
@@ -77,7 +109,8 @@
 		let notes = [];
 		let pi = buddy().piModels.length;
 		notes.push(pi ? `${pi} models from pi.` : "No pi config found.");
-		if (buddy().baseURL) {
+		if (provider() === "anthropic") notes.push(`${buddy().ANTHROPIC_MODELS.length} Claude models.`);
+		if (provider() === "openai" && buddy().baseURL) {
 			try {
 				let ids = await buddy().fetchEndpointModels();
 				notes.push(`${ids.length} models from ${buddy().hostOf(buddy().baseURL)}.`);
@@ -148,6 +181,17 @@
 			if (picker.value) buddy().applyChoice(picker.value);
 		});
 		document.getElementById("pb-model-refresh").addEventListener("command", refreshModels);
+		setLabel("pb-model-status", MODEL_HINT);
+
+		let toggle = document.getElementById("pb-manual-toggle");
+		let flip = () => showManual(document.getElementById("pb-manual").hidden);
+		toggle.addEventListener("click", flip);
+		toggle.addEventListener("keydown", (e) => {
+			if (e.key === "Enter" || e.key === " ") {
+				e.preventDefault();
+				flip();
+			}
+		});
 
 		// The key and the picker depend on the provider, the URL and the model
 		// The URL pref changes on every keystroke, so wait until typing pauses
@@ -156,7 +200,10 @@
 		for (let name of ["provider", "openaiBaseURL", "openaiModel", "anthropicModel"]) {
 			symbols.push(Zotero.Prefs.registerObserver(PREF + name, () => {
 				fillPicker();
-				if (name === "provider") keyDirty = false; // a typed key was for the other provider
+				if (name === "provider") {
+					keyDirty = false; // a typed key was for the other provider
+					updateVisibility();
+				}
 				if (name === "provider" || name === "openaiBaseURL") {
 					clearTimeout(keyTimer);
 					keyTimer = setTimeout(showKey, 400);
@@ -174,11 +221,13 @@
 			Zotero.Prefs.set(PREF + "systemPrompt", system.value, true);
 		});
 
-		setLabel("pb-version", `Installed version: ${buddy().version}`);
+		setLabel("pb-version", `Paper Buddy ${buddy().version}`);
 		document.getElementById("pb-update-check").addEventListener("command", checkForUpdates);
 
-		buddy().loadPiModels().then(fillPicker);
+		updateVisibility();
 		fillPicker();
+		showManual(!currentModelIsListed());
+		buddy().loadPiModels().then(fillPicker);
 		showKey();
 		return true;
 	}
