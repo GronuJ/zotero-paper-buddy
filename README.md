@@ -67,7 +67,7 @@ Picking a model also sets the provider and URL. Keys for OpenAI-compatible APIs 
 | Save answers in a "Claude Q&A" note | On | Keeps the "Claude Q&A" child note up to date |
 | Instructions for the model | Empty | Your own system prompt. Leave empty for the defaults |
 
-API keys are stored in Zotero's password manager, with a separate key for each provider.
+API keys are stored in Zotero's password manager: one for Anthropic, and one for each OpenAI-compatible URL.
 
 ## Usage
 

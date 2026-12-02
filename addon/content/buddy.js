@@ -1787,10 +1787,24 @@ Zotero.ClaudePaperBuddy = {
 				dateModified: Zotero.Date.sqlToISO8601(a.dateModified),
 				tags: a.getTags().map(x => x.tag),
 			}));
+		// The worker action was renamed in Zotero 10; the data it takes is the same
+		let action = parseInt(Zotero.version, 10) >= 10 ? "pdf.writeAnnotations" : "export";
 		return worker._enqueue(async () => {
 			let bytes = await IOUtils.read(source);
 			let buf = new Uint8Array(bytes).buffer;
-			let res = await worker._query("pdf.writeAnnotations", { buf, annotations }, [buf]);
+			// Never leave Zotero's shared PDF queue waiting on us
+			let timer;
+			let timeout = new Promise((resolve, reject) => {
+				timer = setTimeout(() => reject(this.userError("Writing the PDF took too long. Try again.")), 3 * 60 * 1000);
+			});
+			let res;
+			try {
+				res = await Promise.race([worker._query(action, { buf, annotations }, [buf]), timeout]);
+			}
+			finally {
+				clearTimeout(timer);
+			}
+			if (!res?.buf) throw this.userError("Zotero couldn't write the PDF.");
 			await IOUtils.write(path, new Uint8Array(res.buf));
 			return annotations.length;
 		}, true);

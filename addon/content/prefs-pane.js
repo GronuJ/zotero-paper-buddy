@@ -25,9 +25,16 @@
 		return buddy().hostOf(buddy().baseURL) || "the OpenAI-compatible URL";
 	}
 
+	// Set while the key field holds something typed or pasted but not saved yet
+	let keyDirty = false;
+
 	async function showKey() {
 		let input = document.getElementById("cpb-key");
 		let key = await buddy().getAPIKey(provider());
+		if (keyDirty) {
+			setStatus(`Click Save key to save it for ${keyOwner()}.`);
+			return;
+		}
 		input.value = key;
 		let local = provider() === "openai" && buddy().isLocalURL(buddy().baseURL);
 		setStatus(key
@@ -39,6 +46,7 @@
 		let input = document.getElementById("cpb-key");
 		try {
 			await buddy().setAPIKey(provider(), input.value);
+			keyDirty = false;
 			setStatus(input.value.trim() ? `Key saved for ${keyOwner()}.` : `Key removed for ${keyOwner()}.`);
 		}
 		catch (e) {
@@ -126,6 +134,9 @@
 		if (!input || input.dataset.cpbInit) return !!input;
 		input.dataset.cpbInit = "1";
 
+		input.addEventListener("input", () => {
+			keyDirty = true;
+		});
 		document.getElementById("cpb-key-save").addEventListener("command", saveKey);
 		document.getElementById("cpb-key-test").addEventListener("command", async () => {
 			await saveKey();
@@ -139,11 +150,17 @@
 		document.getElementById("cpb-model-refresh").addEventListener("command", refreshModels);
 
 		// The key and the picker depend on the provider, the URL and the model
+		// The URL pref changes on every keystroke, so wait until typing pauses
 		let symbols = [];
+		let keyTimer = null;
 		for (let name of ["provider", "openaiBaseURL", "openaiModel", "anthropicModel"]) {
 			symbols.push(Zotero.Prefs.registerObserver(PREF + name, () => {
 				fillPicker();
-				if (name === "provider" || name === "openaiBaseURL") showKey();
+				if (name === "provider") keyDirty = false; // a typed key was for the other provider
+				if (name === "provider" || name === "openaiBaseURL") {
+					clearTimeout(keyTimer);
+					keyTimer = setTimeout(showKey, 400);
+				}
 			}, true));
 		}
 		window.addEventListener("unload", () => {
