@@ -1,5 +1,5 @@
 /* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils */
-/* Claude Paper Buddy: ask Claude about highlighted passages in Zotero. */
+/* Paper Buddy: ask an AI model about highlighted passages in Zotero. */
 
 Zotero.ClaudePaperBuddy = {
 	id: null,
@@ -102,8 +102,8 @@ Zotero.ClaudePaperBuddy = {
 			pluginID: id,
 			src: rootURI + "content/prefs.xhtml",
 			scripts: [rootURI + "content/prefs-pane.js"],
-			label: "Claude",
-			image: "chrome://claudepaperbuddy/content/icons/claude.svg",
+			label: "Paper Buddy",
+			image: "chrome://claudepaperbuddy/content/icons/buddy.svg",
 		});
 
 		this.registerSection();
@@ -595,7 +595,7 @@ Zotero.ClaudePaperBuddy = {
 
 	onAnnotationContextMenu({ reader, params, append }) {
 		append({
-			label: "Ask Claude",
+			label: "Ask Paper Buddy",
 			onCommand: () => {
 				let libraryID = reader._item.libraryID;
 				for (let key of params.ids) {
@@ -619,8 +619,8 @@ Zotero.ClaudePaperBuddy = {
 		let input = doc.createElement("input");
 		input.type = "text";
 		input.size = 1;
-		input.placeholder = this.provider === "anthropic" ? "Ask Claude…" : "Ask a question…";
-		input.setAttribute("aria-label", "Ask Claude about this selection");
+		input.placeholder = "Ask about this…";
+		input.setAttribute("aria-label", "Ask Paper Buddy about this selection");
 		input.setAttribute("style", "flex: 1 1 0; width: 0; min-width: 0; height: 26px; box-sizing: border-box; padding: 0 8px; "
 			+ "border: 1px solid var(--fill-quarternary, #ccc); border-radius: 5px; font: inherit; font-size: 12px; "
 			+ "background: var(--material-background, #fff); color: inherit;");
@@ -654,7 +654,7 @@ Zotero.ClaudePaperBuddy = {
 					color: this.questionColor,
 					comment: question,
 				});
-				container.replaceChildren(doc.createTextNode("Asked. The answer appears in the Claude panel."));
+				container.replaceChildren(doc.createTextNode("Asked. The answer appears in the Paper Buddy panel."));
 				container.style.fontSize = "12px";
 				await this.ask(annotation);
 			}
@@ -928,12 +928,12 @@ Zotero.ClaudePaperBuddy = {
 		let key = await this.getAPIKey(provider);
 		if (!key && !(provider === "openai" && this.isLocalURL(this.baseURL))) {
 			throw this.userError(provider === "openai"
-				? `Add your API key for ${this.hostOf(this.baseURL) || "this URL"} in Zotero › Settings › Claude first.`
-				: "Add your API key in Zotero › Settings › Claude first.");
+				? `Add your API key for ${this.hostOf(this.baseURL) || "this URL"} in Zotero › Settings › Paper Buddy first.`
+				: "Add your API key in Zotero › Settings › Paper Buddy first.");
 		}
 		let model = this.modelName;
 		if (!model) {
-			throw this.userError("Set a model name in Zotero › Settings › Claude first.");
+			throw this.userError("Set a model name in Zotero › Settings › Paper Buddy first.");
 		}
 		let context = await this.buildContext(thread);
 		let system = (this.getPref("systemPrompt") || "").trim() || this.DEFAULT_SYSTEM_PROMPT;
@@ -1070,7 +1070,7 @@ Zotero.ClaudePaperBuddy = {
 
 	async callOpenAI({ key, model, messages }) {
 		let base = this.baseURL;
-		if (!base) throw this.userError("Set the base URL in Zotero › Settings › Claude first.");
+		if (!base) throw this.userError("Set the base URL in Zotero › Settings › Paper Buddy first.");
 		let headers = { "Content-Type": "application/json" };
 		if (key) headers.Authorization = "Bearer " + key;
 		let xhr = await this.post(base + "/chat/completions", headers, { model, messages });
@@ -1117,7 +1117,7 @@ Zotero.ClaudePaperBuddy = {
 		let status = xhr.status;
 		let message;
 		if (status === 401 || status === 403) {
-			message = "The API key was rejected. Check it in Zotero › Settings › Claude.";
+			message = "The API key was rejected. Check it in Zotero › Settings › Paper Buddy.";
 		}
 		else if (status === 429) {
 			message = "Rate limit reached.";
@@ -1292,8 +1292,8 @@ Zotero.ClaudePaperBuddy = {
 	},
 
 	noteHTML(threads, parent) {
-		let parts = ["<h1>Claude Q&amp;A</h1>"];
-		parts.push("<p><em>Written by Claude Paper Buddy. It is rewritten whenever an answer changes, so edits here will be lost.</em></p>");
+		let parts = ["<h1>Paper Buddy Q&amp;A</h1>"];
+		parts.push("<p><em>Written by Paper Buddy. It is rewritten whenever an answer changes, so edits here will be lost.</em></p>");
 		for (let t of threads) {
 			parts.push(`<h2>${t.page ? "Page " + this.escapeHTML(t.page) : "Highlight"}</h2>`);
 			if (t.kind === "image") parts.push("<p><em>(Question about a figure or table)</em></p>");
@@ -1316,7 +1316,7 @@ Zotero.ClaudePaperBuddy = {
 	// ---------------------------------------------------------------- panel
 
 	registerSection() {
-		let icon = "chrome://claudepaperbuddy/content/icons/claude.svg";
+		let icon = "chrome://claudepaperbuddy/content/icons/buddy.svg";
 		this.paneID = Zotero.ItemPaneManager.registerSection({
 			paneID: "claude-qa",
 			pluginID: this.id,

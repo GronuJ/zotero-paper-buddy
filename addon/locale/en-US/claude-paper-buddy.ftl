@@ -1,7 +1,7 @@
 cpb-section-header =
-    .label = Claude
+    .label = Paper Buddy
 cpb-section-sidenav =
-    .tooltiptext = Claude
+    .tooltiptext = Paper Buddy
 cpb-section-settings =
-    .tooltiptext = Claude settings
-cpb-pref-title = Claude Paper Buddy
+    .tooltiptext = Paper Buddy settings
+cpb-pref-title = Paper Buddy

@@ -2,11 +2,11 @@
   "manifest_version": 2,
   "name": "Paper Buddy for Zotero",
   "version": "0.7.0",
-  "description": "Ask Claude or another AI model about passages you highlight. The answer appears in the reader sidebar.",
+  "description": "Ask an AI model about the passages you highlight. Answers appear next to the paper, and you can share them as a PDF.",
   "author": "Jost",
   "icons": {
-    "48": "content/icons/claude.svg",
-    "96": "content/icons/claude.svg"
+    "48": "content/icons/buddy-color.svg",
+    "96": "content/icons/buddy-color.svg"
   },
   "applications": {
     "zotero": {

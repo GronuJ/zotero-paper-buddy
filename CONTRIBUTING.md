@@ -67,6 +67,6 @@ Every release is delivered to all users automatically. Installed copies check th
    This bumps `version` in `addon/manifest.json`, runs the checks, commits "Release vX.Y.Z", tags `vX.Y.Z` and pushes both. Add `--no-push` to only commit and tag locally.
 3. The Release workflow checks that the tag matches the manifest, builds the `.xpi` and `update.json`, writes release notes from the commit messages since the last release, and publishes the release.
 
-Zotero installs the update within about a day, or right away through **Settings › Claude › Check for updates**.
+Zotero installs the update within about a day, or right away through **Settings › Paper Buddy › Check for updates**.
 
 Never change the plugin ID in `manifest.json`. Zotero uses it to match updates to installed copies.
