@@ -55,15 +55,16 @@ Please match the existing code style: tabs for indentation, double quotes, and s
 
 Every release is delivered to all users automatically. Installed copies check the `update_url` in `addon/manifest.json`, which points at the `update.json` attached to the latest GitHub release.
 
-1. Bump `version` in `addon/manifest.json`, for example to `0.6.1`, and commit it to `main`.
-2. Tag and push:
+1. Make sure `main` is clean and has everything you want to ship.
+2. Run one of:
    ```
-   git tag v0.6.1
-   git push origin v0.6.1
+   npm run release -- patch    # 0.6.2 -> 0.6.3, fixes
+   npm run release -- minor    # 0.6.2 -> 0.7.0, new features
+   npm run release -- major    # 0.6.2 -> 1.0.0
    ```
-   Or, on GitHub, open **Releases › Draft a new release**, create the tag `v0.6.1` and click **Publish release**.
-3. The Release workflow checks that the tag matches the manifest, builds the `.xpi` and `update.json`, and attaches them to the release.
+   This bumps `version` in `addon/manifest.json`, runs the checks, commits "Release vX.Y.Z", tags `vX.Y.Z` and pushes both. Add `--no-push` to only commit and tag locally.
+3. The Release workflow checks that the tag matches the manifest, builds the `.xpi` and `update.json`, writes release notes from the commit messages since the last release, and publishes the release.
 
-Zotero installs the update within about a day, or right away through **Tools › Plugins › gear icon › Check for Updates**.
+Zotero installs the update within about a day, or right away through **Settings › Claude › Check for updates**.
 
 Never change the plugin ID in `manifest.json`. Zotero uses it to match updates to installed copies.

@@ -15,6 +15,8 @@ Supports Zotero 7 to 10.
 - **Figures and tables.** Draw an image annotation around a figure, write your question as the comment, and the model sees the image itself.
 - **Whole-paper context.** The paper's full text goes along with each question. With Claude it is prompt-cached, so follow-up questions on the same paper cost much less.
 - **Notes.** All Q&A on a paper is mirrored into a "Claude Q&A" child note.
+- **Share a reviewed paper.** **Export PDF with answers…** saves a copy of the PDF with your highlights, where each question's comment also holds the answers. Whoever opens it sees them as notes at the passages, in any PDF viewer.
+- **Model picker.** Switch models from a dropdown in the panel or in Settings. It lists Claude models, the models in your [pi](https://pi.dev) config, and the models your OpenAI-compatible URL offers.
 
 ## Installation
 
@@ -22,7 +24,7 @@ Supports Zotero 7 to 10.
 2. In Zotero, open **Tools › Plugins**.
 3. Click the gear icon, choose **Install Plugin From File…** and select the `.xpi`.
 
-Zotero checks for new versions about once a day and installs them automatically. To check right away, use **Tools › Plugins › gear icon › Check for Updates**.
+Zotero checks for new versions about once a day and installs them automatically. To check right away, click **Check for updates** in **Settings › Claude › Updates**, which also shows the installed version.
 
 ## Setup
 
@@ -42,6 +44,16 @@ Open **Zotero › Settings › Claude** (on Windows and Linux, **Edit › Settin
 4. Enter a model name, paste the key, click **Save key**, then **Test**.
 
 Figure questions need a model that accepts images.
+
+### Choosing a model
+
+The **Model** dropdown, in Settings and at the bottom of the Claude panel, lists:
+
+- Claude models (Anthropic).
+- The models in your pi config, `~/.pi/agent/models.json`, if you use the [pi](https://pi.dev) CLI. Only model names and base URLs are read from it, not its API keys. Set the hidden pref `extensions.claudepaperbuddy.piModelsPath` if the file is somewhere else.
+- After **Refresh list** in Settings, the models your OpenAI-compatible URL serves (`/models`).
+
+Picking a model also sets the provider and URL. Keys for OpenAI-compatible APIs are stored per URL, so save a key once for each endpoint you use. Local servers on `localhost` work without a key.
 
 ### Other settings
 
@@ -65,7 +77,25 @@ API keys are stored in Zotero's password manager, with a separate key for each p
 
 **Other ways to ask.** Highlights you make in the question color and comment on appear in the panel as "Not asked yet", with **Ask** and **Ask all** buttons. You can also right-click any annotation and choose **Ask Claude**.
 
-**Follow-ups.** Type a follow-up under any answer, or use **Ask again** to start the thread over.
+**Follow-ups.** Type a follow-up under any answer. A thread is one conversation: each follow-up sends the highlight, the paper and the whole thread so far, so the model sees its earlier answers. Different highlights are separate conversations. **Ask again** starts the thread over from the first question.
+
+**Delete.** **Delete** under an answer removes the question, its answers and the highlight itself from the PDF, after you confirm. This can't be undone, and the deletion syncs.
+
+**Share with a colleague.** Click **Export PDF with answers…** at the bottom of the panel and choose where to save. The copy has all your annotations. For answered questions, the comment reads like this:
+
+```
+Is this methodology sound?
+
+AI answer (glm-5.3-flash):
+Mostly. The sample is small (n = 12, p. 8), so ...
+
+Follow-up: What would you change?
+
+AI answer (glm-5.3-flash):
+...
+```
+
+Your annotations in Zotero are not changed. Zotero's own **File › Export PDF…** still exports them without the answers.
 
 ### Importing into Obsidian
 

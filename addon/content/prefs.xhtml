@@ -11,18 +11,16 @@
 	</groupbox>
 
 	<groupbox>
-		<label><html:h2>API key</html:h2></label>
-		<description id="cpb-key-help">Your key is stored in Zotero's password manager, not in the settings file. Each provider keeps its own key.</description>
-		<hbox align="center" style="gap: 6px; margin-top: 6px;">
-			<html:input id="cpb-key" type="password" style="flex: 1; min-width: 260px;" placeholder="Paste your API key" aria-label="API key"/>
-			<button id="cpb-key-save" label="Save key"/>
-			<button id="cpb-key-test" label="Test"/>
-		</hbox>
-		<label id="cpb-key-status" style="margin-top: 4px;"/>
-	</groupbox>
-
-	<groupbox>
 		<label><html:h2>Model</html:h2></label>
+		<hbox align="center" style="gap: 6px;">
+			<label control="cpb-model-picker" value="Model:" style="min-width: 150px;"/>
+			<menulist id="cpb-model-picker" sizetopopup="none" style="flex: 1; min-width: 0;" aria-label="Model">
+				<menupopup/>
+			</menulist>
+			<button id="cpb-model-refresh" label="Refresh list"/>
+		</hbox>
+		<label id="cpb-model-status"/>
+		<description id="cpb-model-help" style="margin-bottom: 10px;">Lists Claude models and the models in your pi config (~/.pi/agent/models.json). Refresh list also asks the OpenAI-compatible URL which models it offers. Picking one fills in the fields below, or type any model ID there yourself.</description>
 		<hbox align="center" style="gap: 6px;">
 			<label control="cpb-anthropic-model" value="Claude model:" style="min-width: 150px;"/>
 			<html:input id="cpb-anthropic-model" type="text" style="flex: 1;" preference="extensions.claudepaperbuddy.anthropicModel"/>
@@ -47,6 +45,17 @@
 			<label control="cpb-openai-model" value="OpenAI-compatible model:" style="min-width: 150px;"/>
 			<html:input id="cpb-openai-model" type="text" style="flex: 1;" preference="extensions.claudepaperbuddy.openaiModel"/>
 		</hbox>
+	</groupbox>
+
+	<groupbox>
+		<label><html:h2>API key</html:h2></label>
+		<description id="cpb-key-help">Your key is stored in Zotero's password manager, not in the settings file. Anthropic has one key; for OpenAI-compatible APIs, each URL keeps its own key. Local servers (localhost) work without one.</description>
+		<hbox align="center" style="gap: 6px; margin-top: 6px;">
+			<html:input id="cpb-key" type="password" style="flex: 1; min-width: 260px;" placeholder="Paste your API key" aria-label="API key"/>
+			<button id="cpb-key-save" label="Save key"/>
+			<button id="cpb-key-test" label="Test"/>
+		</hbox>
+		<label id="cpb-key-status" style="margin-top: 4px;"/>
 	</groupbox>
 
 	<groupbox>
@@ -85,5 +94,15 @@
 		<label><html:h2>Instructions for the model</html:h2></label>
 		<description>Leave empty to use the default instructions. The answer length setting is added either way.</description>
 		<html:textarea id="cpb-system" rows="6" style="width: 100%; box-sizing: border-box; margin-top: 6px;" aria-label="Instructions for the model"></html:textarea>
+	</groupbox>
+
+	<groupbox>
+		<label><html:h2>Updates</html:h2></label>
+		<description>Zotero checks for new versions of the plugin about once a day and installs them automatically.</description>
+		<hbox align="center" style="gap: 6px; margin-top: 6px;">
+			<label id="cpb-version"/>
+			<button id="cpb-update-check" label="Check for updates"/>
+		</hbox>
+		<label id="cpb-update-status" style="margin-top: 4px;"/>
 	</groupbox>
 </vbox>

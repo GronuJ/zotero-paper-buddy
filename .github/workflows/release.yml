@@ -1,10 +1,11 @@
 name: Release
 
-# Publish a release by pushing a tag like v0.6.1, or by publishing a release
-# with that tag on GitHub. Either way this builds the .xpi and update.json and
-# attaches them to the release. Installed copies pick it up through the
-# update_url in addon/manifest.json, which points at the update.json of the
-# latest release.
+# Publish a release with `npm run release -- patch` (or minor, major or an exact
+# version). That bumps addon/manifest.json, commits, tags and pushes the tag, which
+# starts this workflow. Pushing a tag by hand or publishing a release on GitHub works
+# too. The workflow builds the .xpi and update.json and attaches them to the release.
+# Installed copies pick it up through the update_url in addon/manifest.json, which
+# points at the update.json of the latest release.
 on:
   push:
     tags: ["v*"]
@@ -22,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -34,6 +37,13 @@ jobs:
           fi
       - run: npm run check
       - run: npm run build
+      - name: Write release notes from the commits since the last release
+        run: |
+          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          range="${prev:+$prev..}$GITHUB_REF_NAME"
+          git log --no-merges --pretty='- %s' "$range" | grep -v '^- Release v' > build/notes.md || true
+          if [ ! -s build/notes.md ]; then echo "- Maintenance release" > build/notes.md; fi
+          cat build/notes.md
       - name: Create the release or add the files to it
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,5 +51,5 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" build/*.xpi build/update.json --clobber
           else
-            gh release create "$GITHUB_REF_NAME" build/*.xpi build/update.json --title "$GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" build/*.xpi build/update.json --title "$GITHUB_REF_NAME" --notes-file build/notes.md
           fi

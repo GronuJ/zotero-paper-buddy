@@ -1,4 +1,4 @@
-/* global Zotero, Services, Components, IOUtils, PathUtils */
+/* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils */
 /* Claude Paper Buddy: ask Claude about highlighted passages in Zotero. */
 
 Zotero.ClaudePaperBuddy = {
@@ -14,6 +14,14 @@ Zotero.ClaudePaperBuddy = {
 	ANTHROPIC_VERSION: "2026-10-21",
 	FALLBACK_BETA: "server-side-fallback-2026-07-01",
 	FALLBACK_MODELS: ["claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5"],
+
+	// Offered in the model dropdowns. Any other model ID can still be typed in Settings.
+	ANTHROPIC_MODELS: [
+		{ id: "claude-fable-5-2", label: "Claude Fable 5.2" },
+		{ id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+		{ id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+		{ id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
+	],
 
 	COLORS: {
 		"#ffd400": "yellow",
@@ -50,6 +58,12 @@ Zotero.ClaudePaperBuddy = {
 	debounceTimers: new Map(),
 	queue: Promise.resolve(),
 	inFlight: new Set(),
+	piModels: [], // models from the pi CLI's models.json, if there is one
+	piModelsLoadedAt: 0,
+	endpointModels: null, // { baseURL, ids } from the OpenAI-compatible /models endpoint
+	prefObservers: [],
+	confirmingRemove: null, // thread id whose Remove link was clicked once
+	exportStatus: new Map(), // item id -> message after an export
 
 	// ---------------------------------------------------------------- lifecycle
 
@@ -60,6 +74,13 @@ Zotero.ClaudePaperBuddy = {
 
 		this.storePath = PathUtils.join(Zotero.DataDirectory.dir, "claude-paper-buddy.json");
 		await this.loadStore();
+		try {
+			await this.migrateLegacyKey();
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
+		await this.loadPiModels();
 
 		try {
 			Zotero.ftl?.addResourceIds?.([this.FTL]);
@@ -86,6 +107,11 @@ Zotero.ClaudePaperBuddy = {
 		Zotero.Reader.registerEventListener("createAnnotationContextMenu", this._onAnnotationMenu, id);
 		this._onSelectionPopup = event => this.onTextSelectionPopup(event);
 		Zotero.Reader.registerEventListener("renderTextSelectionPopup", this._onSelectionPopup, id);
+
+		// Keep the panel's model dropdown and footer in step with Settings
+		for (let name of ["provider", "anthropicModel", "openaiModel", "openaiBaseURL", "color", "autoAsk"]) {
+			this.prefObservers.push(Zotero.Prefs.registerObserver(this.PREF + name, () => this.refreshSoon(), true));
+		}
 	},
 
 	shutdown() {
@@ -107,6 +133,10 @@ Zotero.ClaudePaperBuddy = {
 			clearTimeout(timer);
 		}
 		this.debounceTimers.clear();
+		for (let symbol of this.prefObservers) {
+			Zotero.Prefs.unregisterObserver(symbol);
+		}
+		this.prefObservers = [];
 		this.sections.clear();
 		try {
 			Zotero.ftl?.removeResourceIds?.([this.FTL]);
@@ -155,26 +185,238 @@ Zotero.ClaudePaperBuddy = {
 		return (this.getPref("color") || "#e56eee").toLowerCase();
 	},
 
-	async _logins(provider) {
-		let all = await Services.logins.getAllLogins();
-		return all.filter(l => l.origin === this.LOGIN_ORIGIN && l.httpRealm === provider);
+	normalizeURL(url) {
+		return String(url || "").trim().replace(/\/+$/, "");
 	},
 
-	async getAPIKey(provider = this.provider) {
-		let logins = await this._logins(provider);
+	get baseURL() {
+		return this.normalizeURL(this.getPref("openaiBaseURL"));
+	},
+
+	hostOf(url) {
+		try {
+			return new URL(url).host;
+		}
+		catch (e) {
+			return String(url || "");
+		}
+	},
+
+	// Local servers such as Ollama or llama.cpp often don't need a key
+	isLocalURL(url) {
+		try {
+			return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(new URL(url).hostname);
+		}
+		catch (e) {
+			return false;
+		}
+	},
+
+	// Anthropic has one key. OpenAI-compatible keys are stored per base URL, so switching
+	// between endpoints (say SAIA and a local server) never sends a key to the wrong host.
+	keyRealm(provider, baseURL) {
+		return provider === "openai" ? "openai " + this.normalizeURL(baseURL) : provider;
+	},
+
+	async _logins(realm) {
+		let all = await Services.logins.getAllLogins();
+		return all.filter(l => l.origin === this.LOGIN_ORIGIN && l.httpRealm === realm);
+	},
+
+	async getAPIKey(provider = this.provider, baseURL = this.baseURL) {
+		let logins = await this._logins(this.keyRealm(provider, baseURL));
 		return logins.length ? logins[0].password : "";
 	},
 
-	async setAPIKey(provider, key) {
-		for (let login of await this._logins(provider)) {
+	async setAPIKey(provider, key, baseURL = this.baseURL) {
+		let realm = this.keyRealm(provider, baseURL);
+		for (let login of await this._logins(realm)) {
 			Services.logins.removeLogin(login);
 		}
 		key = (key || "").trim();
 		if (!key) return;
 		let info = Components.classes["@mozilla.org/login-manager/loginInfo;1"]
 			.createInstance(Components.interfaces.nsILoginInfo);
-		info.init(this.LOGIN_ORIGIN, null, provider, "api-key", key, "", "");
+		info.init(this.LOGIN_ORIGIN, null, realm, "api-key", key, "", "");
 		await Services.logins.addLoginAsync(info);
+	},
+
+	// Up to 0.6, there was one OpenAI-compatible key for every URL. Attach it to the current URL.
+	async migrateLegacyKey() {
+		let legacy = await this._logins("openai");
+		let base = this.baseURL;
+		if (!legacy.length || !base) return;
+		if (!(await this.getAPIKey("openai", base))) {
+			await this.setAPIKey("openai", legacy[0].password, base);
+		}
+		for (let login of legacy) {
+			Services.logins.removeLogin(login);
+		}
+	},
+
+	// ---------------------------------------------------------------- model choices
+
+	piModelsPath() {
+		let custom = (this.getPref("piModelsPath") || "").trim();
+		if (custom) return custom;
+		let home = Services.dirsvc.get("Home", Components.interfaces.nsIFile).path;
+		return PathUtils.join(home, ".pi", "agent", "models.json");
+	},
+
+	// Reads the model list of the pi CLI (pi.dev), if installed. Only model IDs, names and base
+	// URLs are used. pi's API keys are never read into the plugin's settings or sent anywhere.
+	async loadPiModels() {
+		let models = [];
+		try {
+			let path = this.piModelsPath();
+			if (await IOUtils.exists(path)) {
+				let data = await IOUtils.readJSON(path);
+				for (let [name, p] of Object.entries(data?.providers || {})) {
+					if (!p || typeof p.baseUrl !== "string") continue;
+					// Only chat-completions endpoints work with this plugin's OpenAI-compatible mode
+					if (p.api && p.api !== "openai-completions") continue;
+					for (let m of p.models || []) {
+						if (!m || typeof m.id !== "string") continue;
+						models.push({
+							group: `pi: ${name} (${this.hostOf(p.baseUrl)})`,
+							provider: "openai",
+							baseURL: this.normalizeURL(p.baseUrl),
+							model: m.id,
+							label: m.name || m.id,
+						});
+					}
+				}
+			}
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
+		this.piModelsLoadedAt = Date.now();
+		let changed = JSON.stringify(models) !== JSON.stringify(this.piModels);
+		this.piModels = models;
+		return changed;
+	},
+
+	// Re-read pi's list now and then, so models added there show up without a restart
+	reloadPiModelsSoon() {
+		if (Date.now() - this.piModelsLoadedAt < 60 * 1000) return;
+		this.piModelsLoadedAt = Date.now();
+		this.loadPiModels().then((changed) => {
+			if (changed) this.refreshSections();
+		});
+	},
+
+	// Asks the configured OpenAI-compatible endpoint which models it serves
+	async fetchEndpointModels() {
+		let base = this.baseURL;
+		if (!base) throw this.userError("Set the OpenAI-compatible URL first.");
+		let key = await this.getAPIKey("openai", base);
+		let xhr;
+		try {
+			xhr = await Zotero.HTTP.request("GET", base + "/models", {
+				headers: key ? { Authorization: "Bearer " + key } : {},
+				responseType: "json",
+				successCodes: false,
+				timeout: 20 * 1000,
+			});
+		}
+		catch (e) {
+			throw this.userError("Couldn't reach " + this.hostOf(base) + ".");
+		}
+		if (xhr.status < 200 || xhr.status >= 300) {
+			let msg = xhr.response?.error?.message || xhr.response?.message;
+			throw this.httpError(xhr, typeof msg === "string" ? msg : null);
+		}
+		let ids = (xhr.response?.data || []).map(m => m?.id).filter(id => typeof id === "string").sort();
+		this.endpointModels = { baseURL: base, ids };
+		this.refreshSections();
+		return ids;
+	},
+
+	choiceValue(c) {
+		return JSON.stringify([c.provider, c.provider === "openai" ? this.normalizeURL(c.baseURL) : "", c.model]);
+	},
+
+	currentChoice() {
+		let provider = this.provider;
+		return { provider, baseURL: provider === "openai" ? this.baseURL : "", model: this.modelName };
+	},
+
+	modelChoices() {
+		let list = [];
+		let seen = new Set();
+		let add = (c) => {
+			let value = this.choiceValue(c);
+			if (seen.has(value)) return;
+			seen.add(value);
+			list.push(c);
+		};
+		for (let m of this.ANTHROPIC_MODELS) {
+			add({ group: "Claude (Anthropic)", provider: "anthropic", baseURL: "", model: m.id, label: m.label });
+		}
+		this.piModels.forEach(add);
+		if (this.endpointModels) {
+			let { baseURL, ids } = this.endpointModels;
+			for (let id of ids) {
+				add({ group: this.hostOf(baseURL), provider: "openai", baseURL, model: id, label: id });
+			}
+		}
+		// Whatever is set now stays selectable, even if it's in none of the lists
+		let current = this.currentChoice();
+		if (current.model && !seen.has(this.choiceValue(current))) {
+			list.unshift({
+				...current,
+				group: "Current setting",
+				label: current.provider === "openai" ? `${current.model} (${this.hostOf(current.baseURL)})` : current.model,
+			});
+		}
+		return list;
+	},
+
+	applyChoice(value) {
+		let provider, baseURL, model;
+		try {
+			[provider, baseURL, model] = JSON.parse(value);
+		}
+		catch (e) {
+			return;
+		}
+		if (!model) return;
+		this.setPref("provider", provider === "openai" ? "openai" : "anthropic");
+		if (provider === "openai") {
+			this.setPref("openaiBaseURL", baseURL);
+			this.setPref("openaiModel", model);
+		}
+		else {
+			this.setPref("anthropicModel", model);
+		}
+	},
+
+	// Fills a XUL menulist with the model choices, grouped, with the current model selected
+	fillModelMenu(menulist) {
+		let doc = menulist.ownerDocument;
+		let popup = menulist.menupopup || menulist.querySelector("menupopup");
+		if (!popup) {
+			popup = doc.createXULElement("menupopup");
+			menulist.append(popup);
+		}
+		popup.replaceChildren();
+		let group = null;
+		for (let c of this.modelChoices()) {
+			if (c.group !== group) {
+				if (group !== null) popup.append(doc.createXULElement("menuseparator"));
+				let caption = doc.createXULElement("menuitem");
+				caption.setAttribute("label", c.group);
+				caption.setAttribute("disabled", "true");
+				popup.append(caption);
+				group = c.group;
+			}
+			let item = doc.createXULElement("menuitem");
+			item.setAttribute("label", c.label);
+			item.setAttribute("value", this.choiceValue(c));
+			popup.append(item);
+		}
+		menulist.value = this.choiceValue(this.currentChoice());
 	},
 
 	openPreferences() {
@@ -666,8 +908,10 @@ Zotero.ClaudePaperBuddy = {
 	async callModel(thread) {
 		let provider = this.provider;
 		let key = await this.getAPIKey(provider);
-		if (!key) {
-			throw this.userError("Add your API key in Zotero › Settings › Claude first.");
+		if (!key && !(provider === "openai" && this.isLocalURL(this.baseURL))) {
+			throw this.userError(provider === "openai"
+				? `Add your API key for ${this.hostOf(this.baseURL) || "this URL"} in Zotero › Settings › Claude first.`
+				: "Add your API key in Zotero › Settings › Claude first.");
 		}
 		let model = this.modelName;
 		if (!model) {
@@ -744,7 +988,7 @@ Zotero.ClaudePaperBuddy = {
 	async testConnection() {
 		let provider = this.provider;
 		let key = await this.getAPIKey(provider);
-		if (!key) throw this.userError("Save a key first.");
+		if (!key && !(provider === "openai" && this.isLocalURL(this.baseURL))) throw this.userError("Save a key first.");
 		let model = this.modelName;
 		if (!model) throw this.userError("Set a model name first.");
 		let messages = [{ role: "user", content: "Reply with the single word OK." }];
@@ -807,12 +1051,11 @@ Zotero.ClaudePaperBuddy = {
 	},
 
 	async callOpenAI({ key, model, messages }) {
-		let base = (this.getPref("openaiBaseURL") || "").trim().replace(/\/+$/, "");
+		let base = this.baseURL;
 		if (!base) throw this.userError("Set the base URL in Zotero › Settings › Claude first.");
-		let xhr = await this.post(base + "/chat/completions", {
-			"Content-Type": "application/json",
-			"Authorization": "Bearer " + key,
-		}, { model, messages });
+		let headers = { "Content-Type": "application/json" };
+		if (key) headers.Authorization = "Bearer " + key;
+		let xhr = await this.post(base + "/chat/completions", headers, { model, messages });
 		let data = xhr.response;
 		if (xhr.status < 200 || xhr.status >= 300) {
 			let msg = data?.error?.message || data?.message || data?.detail;
@@ -1195,15 +1438,52 @@ Zotero.ClaudePaperBuddy = {
 			root.append(list);
 		}
 
-		let providerLabel = this.provider === "anthropic" ? this.modelName : `${this.modelName} (OpenAI-compatible)`;
+		let ColorName = colorName[0].toUpperCase() + colorName.slice(1);
 		root.append(h("div", { class: "cpb-footer" },
 			h("span", { class: "cpb-dot", style: `background: ${color}` }),
 			h("span", {}, this.getPref("autoAsk")
-				? `${colorName[0].toUpperCase() + colorName.slice(1)} highlights with a comment are asked automatically · ${providerLabel}`
-				: `${colorName[0].toUpperCase() + colorName.slice(1)} highlights with a comment appear here, ready to ask · ${providerLabel}`)
+				? `${ColorName} highlights with a comment are asked automatically`
+				: `${ColorName} highlights with a comment appear here, ready to ask`)
 		));
 
+		this.reloadPiModelsSoon();
+		let menulist = doc.createXULElement("menulist");
+		menulist.className = "cpb-model-menu";
+		menulist.setAttribute("sizetopopup", "none");
+		menulist.setAttribute("aria-label", "Model");
+		this.fillModelMenu(menulist);
+		menulist.addEventListener("command", () => this.applyChoice(menulist.value));
+		root.append(h("div", { class: "cpb-model-row" },
+			h("span", { class: "cpb-model-label" }, "Model"),
+			menulist));
+
+		let pdf = this.pdfAttachmentFor(item);
+		if (pdf && threads.some(t => t.messages.some(m => m.role === "assistant"))) {
+			let status = this.exportStatus.get(item.id);
+			root.append(h("div", { class: "cpb-export-row" },
+				h("a", {
+					href: "#",
+					class: "cpb-link",
+					title: "Save a copy of the PDF with your highlights. Each question's comment also holds the answer, so it shows as a note at that passage in any PDF viewer.",
+					onclick: (e) => {
+						e.preventDefault();
+						this.exportPDF(item, doc.defaultView);
+					},
+				}, "Export PDF with answers…"),
+				status ? h("span", { class: "cpb-export-status" }, status.text) : null,
+				status?.path ? h("a", {
+					href: "#",
+					class: "cpb-link",
+					onclick: (e) => {
+						e.preventDefault();
+						Zotero.File.reveal(status.path);
+					},
+				}, "Show file") : null));
+		}
+
 		body.replaceChildren(root);
+		// Select again now that the menulist is in the document and fully set up
+		menulist.value = this.choiceValue(this.currentChoice());
 	},
 
 	renderDraft(h, a) {
@@ -1382,9 +1662,29 @@ Zotero.ClaudePaperBuddy = {
 					class: "cpb-link",
 					onclick: (e) => {
 						e.preventDefault();
-						this.removeThread(t.id);
+						this.confirmingRemove = t.id;
+						this.refreshSections();
 					},
-				}, "Remove")));
+				}, "Delete")));
+			if (this.confirmingRemove === t.id) {
+				card.append(h("div", { class: "cpb-confirm" },
+					h("span", {}, "Delete this question, its answers and the highlight in the PDF?"),
+					h("span", { class: "cpb-confirm-buttons" },
+						h("button", {
+							class: "cpb-button cpb-danger",
+							onclick: () => {
+								this.confirmingRemove = null;
+								this.removeThread(t.id).catch(e => Zotero.logError(e));
+							},
+						}, "Delete"),
+						h("button", {
+							class: "cpb-button",
+							onclick: () => {
+								this.confirmingRemove = null;
+								this.refreshSections();
+							},
+						}, "Cancel"))));
+			}
 		}
 		return card;
 	},
@@ -1404,13 +1704,121 @@ Zotero.ClaudePaperBuddy = {
 		return wrapper;
 	},
 
-	removeThread(threadID) {
+	// Deletes the thread and the highlight it was asked from. Without the highlight going too,
+	// a commented question highlight would just come back as "Not asked yet".
+	async removeThread(threadID) {
 		let thread = this.getThread(threadID);
 		if (!thread) return;
 		delete this.store.threads[threadID];
 		this.expanded.delete(threadID);
 		this.changed(null);
 		this.writeNoteSoon(thread);
+		let annotation = Zotero.Items.getByLibraryAndKey(thread.libraryID, thread.annotationKey);
+		if (!annotation || !annotation.isAnnotation?.()) return;
+		try {
+			await annotation.eraseTx();
+		}
+		catch (e) {
+			// For example a read-only group library. The highlight stays, and shows up as not asked yet.
+			Zotero.logError(e);
+		}
+	},
+
+	// ---------------------------------------------------------------- export
+
+	pdfAttachmentFor(item) {
+		if (!item) return null;
+		if (item.isPDFAttachment?.()) return item;
+		if (!item.isRegularItem?.()) return null;
+		let pdfs = item.getAttachments().map(id => Zotero.Items.get(id)).filter(a => a && a.isPDFAttachment?.());
+		let asked = new Set(Object.values(this.store.threads).filter(t => t.libraryID === item.libraryID).map(t => t.attachmentKey));
+		return pdfs.find(a => asked.has(a.key)) || pdfs[0] || null;
+	},
+
+	markdownToText(md) {
+		return String(md || "")
+			.replace(/```[^\n]*\n?/g, "")
+			.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
+			.replace(/\*\*([^*]+)\*\*/g, "$1")
+			.replace(/__([^_]+)__/g, "$1")
+			.replace(/(^|[^*\w])\*([^*\n]+)\*(?=[^*\w]|$)/g, "$1$2")
+			.replace(/(^|[^_\w])_([^_\n]+)_(?=[^_\w]|$)/g, "$1$2")
+			.replace(/`([^`]+)`/g, "$1")
+			.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, "$1 ($2)")
+			.replace(/^[ \t]*[-*+][ \t]+/gm, "• ")
+			.trim();
+	},
+
+	// The comment a highlight gets in the exported PDF: the question, then the answers
+	exportComment(annotation) {
+		let comment = (annotation.annotationComment || "").replace(/<\/?(i|b|sub|sup)>/g, "");
+		let thread = this.getThread(this.threadID(annotation));
+		if (!thread || !thread.messages.some(m => m.role === "assistant")) return comment;
+		let parts = [];
+		thread.messages.forEach((m, i) => {
+			if (m.role === "user") {
+				parts.push(i === 0 ? (comment.trim() || m.content) : "Follow-up: " + m.content);
+			}
+			else {
+				parts.push(`AI answer (${this.answererName(m.model)}):\n${this.markdownToText(m.content)}`);
+			}
+		});
+		return parts.join("\n\n");
+	},
+
+	// Same as Zotero's File › Export PDF, except that answered questions carry their answers
+	// in the comment. The annotations in Zotero are not changed.
+	async writeAnnotatedPDF(attachment, path) {
+		let worker = Zotero.PDFWorker;
+		if (typeof worker?._query !== "function" || typeof worker?._enqueue !== "function") {
+			throw this.userError("This Zotero version doesn't support this export. Use File › Export PDF instead.");
+		}
+		let source = await attachment.getFilePathAsync();
+		if (!source) throw this.userError("The PDF file is missing.");
+		let annotations = attachment.getAnnotations()
+			.filter(a => !a.annotationIsExternal)
+			.map(a => ({
+				id: a.key,
+				type: a.annotationType,
+				authorName: a.annotationAuthorName || Zotero.Users.getName(a.createdByUserID) || "",
+				comment: this.exportComment(a),
+				color: a.annotationColor,
+				position: JSON.parse(a.annotationPosition),
+				dateModified: Zotero.Date.sqlToISO8601(a.dateModified),
+				tags: a.getTags().map(x => x.tag),
+			}));
+		return worker._enqueue(async () => {
+			let bytes = await IOUtils.read(source);
+			let buf = new Uint8Array(bytes).buffer;
+			let res = await worker._query("pdf.writeAnnotations", { buf, annotations }, [buf]);
+			await IOUtils.write(path, new Uint8Array(res.buf));
+			return annotations.length;
+		}, true);
+	},
+
+	async exportPDF(item, win) {
+		let attachment = this.pdfAttachmentFor(item);
+		if (!attachment) return;
+		try {
+			let { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");
+			let fp = new FilePicker();
+			fp.init(win, "Export PDF with answers", fp.modeSave);
+			fp.appendFilter("PDF", "*.pdf");
+			let name = (attachment.attachmentFilename || "Paper.pdf").replace(/\.pdf$/i, "");
+			fp.defaultString = `${name} (with answers).pdf`;
+			let rv = await fp.show();
+			if (rv !== fp.returnOK && rv !== fp.returnReplace) return;
+			let path = fp.file;
+			this.exportStatus.set(item.id, { text: "Exporting…" });
+			this.refreshSections();
+			await this.writeAnnotatedPDF(attachment, path);
+			this.exportStatus.set(item.id, { text: "Saved " + PathUtils.filename(path) + ".", path });
+		}
+		catch (e) {
+			Zotero.logError(e);
+			this.exportStatus.set(item.id, { text: e.userMessage || ("Export failed: " + e.message) });
+		}
+		this.refreshSections();
 	},
 
 	async showInPDF(thread) {

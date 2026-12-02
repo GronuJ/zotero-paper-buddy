@@ -1,4 +1,9 @@
 .cpb-root {
+	/* Don't let our content decide how wide the pane is. Zotero's context pane
+	   has no fixed width, so without this the longest line sets its width. */
+	contain: inline-size;
+	min-width: 0;
+	overflow-wrap: anywhere;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
@@ -7,11 +12,14 @@
 	color: var(--fill-primary, #222);
 }
 .cpb-list {
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 }
 .cpb-card {
+	min-width: 0;
+	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
@@ -59,7 +67,8 @@
 	flex-grow: 1;
 }
 .cpb-oneline {
-	flex-grow: 1;
+	flex: 1 1 0;
+	width: 0;
 	min-width: 0;
 	white-space: nowrap;
 	overflow: hidden;
@@ -152,6 +161,7 @@
 	padding: 0 3px;
 }
 .cpb-md pre {
+	max-width: 100%;
 	overflow-x: auto;
 	background: var(--fill-quinary, #f2f2f2);
 	border-radius: 6px;
@@ -316,4 +326,56 @@
 	align-self: flex-start;
 	border: 1px solid var(--fill-quinary, #e0e0e0);
 	border-radius: 4px;
+}
+.cpb-model-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	font-size: 11px;
+	color: var(--fill-secondary, #666);
+}
+.cpb-model-label {
+	flex-shrink: 0;
+}
+.cpb-model-menu {
+	flex: 1 1 0;
+	width: 0;
+	min-width: 0;
+	margin: 0;
+	font-size: 11px;
+}
+.cpb-export-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	font-size: 11px;
+	color: var(--fill-secondary, #666);
+}
+.cpb-export-status {
+	min-width: 0;
+}
+.cpb-confirm {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: #fdf1ec;
+	color: #8a3414;
+	font-size: 12px;
+}
+.cpb-confirm-buttons {
+	display: flex;
+	gap: 6px;
+}
+.cpb-danger {
+	font-weight: 600;
+	color: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+	.cpb-confirm { background: #4a2417; color: #ffcdb8; }
+	.cpb-danger { color: #ffb4a8; }
 }
