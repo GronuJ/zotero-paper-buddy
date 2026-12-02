@@ -1,6 +1,6 @@
 /* Paper Buddy: draws question-and-answer notes in a margin column added to the right of each page.
  * Loaded into a plain scope object next to pdf-lib (Zotero) or with vm (tests). Defines
- * CPBMarginNotes.add(PDFLib, bytes, notes, options) on that scope.
+ * PBMarginNotes.add(PDFLib, bytes, notes, options) on that scope.
  *
  * notes: [{ key, pageIndex, rects: [[x1, y1, x2, y2], ...], color: "#e56eee",
  *           blocks: [{ style: "question" | "label" | "answer", text }] }]
@@ -8,7 +8,7 @@
  * no room) or in partial (cut short) should keep their full text in the highlight's comment.
  */
 /* eslint-disable no-var */
-var CPBMarginNotes = {
+var PBMarginNotes = {
 	COLUMN: 250, // width added to each page, in points
 	FONT_SIZE: 8,
 	MIN_FONT_SIZE: 6,
@@ -283,5 +283,5 @@ var CPBMarginNotes = {
 };
 
 // loadSubScript scope, vm context or CommonJS
-if (typeof this === "object" && this) this.CPBMarginNotes = CPBMarginNotes;
-if (typeof module === "object" && module.exports) module.exports = CPBMarginNotes;
+if (typeof this === "object" && this) this.PBMarginNotes = PBMarginNotes;
+if (typeof module === "object" && module.exports) module.exports = PBMarginNotes;

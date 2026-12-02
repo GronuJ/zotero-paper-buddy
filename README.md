@@ -42,7 +42,7 @@ Paper Buddy updates itself. Zotero checks for new versions about once a day, and
 
 Click **Refresh list** to load the models the endpoint serves, then pick one. Each URL keeps its own key, and local servers work without one. Questions about figures need a model that accepts images.
 
-**pi users.** If you use the [pi](https://pi.dev) coding agent, the models in `~/.pi/agent/models.json` show up in the model list automatically. Paper Buddy reads only their names and URLs, never the API keys in that file. If the file is somewhere else, set the hidden pref `extensions.claudepaperbuddy.piModelsPath`.
+**pi users.** If you use the [pi](https://pi.dev) coding agent, the models in `~/.pi/agent/models.json` show up in the model list automatically. Paper Buddy reads only their names and URLs, never the API keys in that file. If the file is somewhere else, set the hidden pref `extensions.paperbuddy.piModelsPath`.
 
 ## Using it
 
@@ -84,9 +84,9 @@ Nothing leaves your computer until you ask a question. When you do, Paper Buddy 
 ## Known limitations
 
 - Editing a comment after it has been answered doesn't send it again. Use **Ask again**.
-- Conversations are stored on the computer where you asked them, in `claude-paper-buddy.json` in your Zotero data folder. The Q&A note syncs, but the panel on another computer won't show those conversations.
+- Conversations are stored on the computer where you asked them, in `paper-buddy.json` in your Zotero data folder. The Q&A note syncs, but the panel on another computer won't show those conversations.
 - The Q&A note is rewritten whenever an answer changes, so your own edits to it are lost.
-- With OpenAI-compatible models, the paper text is cut to about 48,000 characters around the highlight. The hidden pref `extensions.claudepaperbuddy.maxContextChars` changes that.
+- With OpenAI-compatible models, the paper text is cut to about 48,000 characters around the highlight. The hidden pref `extensions.paperbuddy.maxContextChars` changes that.
 
 ## Contributing
 

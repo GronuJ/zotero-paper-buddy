@@ -42,7 +42,7 @@ Tips for faster iteration:
 
 - Use a separate Zotero profile for testing (start Zotero with `-P`), so you don't mix test annotations into your library.
 - Plugin errors are logged to **Help › Debug Output Logging** and the Error Console.
-- **Tools › Developer › Run JavaScript** lets you inspect `Zotero.ClaudePaperBuddy` while Zotero is running.
+- **Tools › Developer › Run JavaScript** lets you inspect `Zotero.PaperBuddy` while Zotero is running.
 
 ## Pull requests
 

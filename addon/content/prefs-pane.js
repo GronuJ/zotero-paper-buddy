@@ -1,9 +1,9 @@
 /* global Zotero, ChromeUtils, document, window */
 (function () {
-	const PREF = "extensions.claudepaperbuddy.";
+	const PREF = "extensions.paperbuddy.";
 
 	function buddy() {
-		return Zotero.ClaudePaperBuddy;
+		return Zotero.PaperBuddy;
 	}
 
 	function provider() {
@@ -16,7 +16,7 @@
 	}
 
 	function setStatus(text) {
-		setLabel("cpb-key-status", text);
+		setLabel("pb-key-status", text);
 	}
 
 	// Who the key field is for: Anthropic, or the host of the OpenAI-compatible URL
@@ -29,7 +29,7 @@
 	let keyDirty = false;
 
 	async function showKey() {
-		let input = document.getElementById("cpb-key");
+		let input = document.getElementById("pb-key");
 		let key = await buddy().getAPIKey(provider());
 		if (keyDirty) {
 			setStatus(`Click Save key to save it for ${keyOwner()}.`);
@@ -43,7 +43,7 @@
 	}
 
 	async function saveKey() {
-		let input = document.getElementById("cpb-key");
+		let input = document.getElementById("pb-key");
 		try {
 			await buddy().setAPIKey(provider(), input.value);
 			keyDirty = false;
@@ -67,12 +67,12 @@
 	}
 
 	function fillPicker() {
-		let picker = document.getElementById("cpb-model-picker");
+		let picker = document.getElementById("pb-model-picker");
 		if (picker) buddy().fillModelMenu(picker);
 	}
 
 	async function refreshModels() {
-		setLabel("cpb-model-status", "Refreshing…");
+		setLabel("pb-model-status", "Refreshing…");
 		await buddy().loadPiModels();
 		let notes = [];
 		let pi = buddy().piModels.length;
@@ -87,13 +87,13 @@
 			}
 		}
 		fillPicker();
-		setLabel("cpb-model-status", notes.join(" "));
+		setLabel("pb-model-status", notes.join(" "));
 	}
 
 	async function checkForUpdates() {
-		let button = document.getElementById("cpb-update-check");
+		let button = document.getElementById("pb-update-check");
 		button.disabled = true;
-		setLabel("cpb-update-status", "Checking…");
+		setLabel("pb-update-status", "Checking…");
 		try {
 			let { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
 			let addon = await AddonManager.getAddonByID(buddy().id);
@@ -101,7 +101,7 @@
 			let result = await new Promise((resolve) => {
 				addon.findUpdates({
 					onUpdateAvailable(addon, install) {
-						setLabel("cpb-update-status", `Installing version ${install.version}…`);
+						setLabel("pb-update-status", `Installing version ${install.version}…`);
 						install.addListener({
 							onDownloadFailed: () => resolve("The download failed. Try again later."),
 							onInstallFailed: () => resolve("The update couldn't be installed."),
@@ -119,35 +119,35 @@
 					},
 				}, AddonManager.UPDATE_WHEN_USER_REQUESTED);
 			});
-			setLabel("cpb-update-status", result);
+			setLabel("pb-update-status", result);
 		}
 		catch (e) {
 			Zotero.logError(e);
-			setLabel("cpb-update-status", "Couldn't check for updates: " + e.message);
+			setLabel("pb-update-status", "Couldn't check for updates: " + e.message);
 		}
 		// After an update the plugin restarts and this pane may already be gone
 		if (button.isConnected) button.disabled = false;
 	}
 
 	function init() {
-		let input = document.getElementById("cpb-key");
-		if (!input || input.dataset.cpbInit) return !!input;
-		input.dataset.cpbInit = "1";
+		let input = document.getElementById("pb-key");
+		if (!input || input.dataset.pbInit) return !!input;
+		input.dataset.pbInit = "1";
 
 		input.addEventListener("input", () => {
 			keyDirty = true;
 		});
-		document.getElementById("cpb-key-save").addEventListener("command", saveKey);
-		document.getElementById("cpb-key-test").addEventListener("command", async () => {
+		document.getElementById("pb-key-save").addEventListener("command", saveKey);
+		document.getElementById("pb-key-test").addEventListener("command", async () => {
 			await saveKey();
 			await testKey();
 		});
 
-		let picker = document.getElementById("cpb-model-picker");
+		let picker = document.getElementById("pb-model-picker");
 		picker.addEventListener("command", () => {
 			if (picker.value) buddy().applyChoice(picker.value);
 		});
-		document.getElementById("cpb-model-refresh").addEventListener("command", refreshModels);
+		document.getElementById("pb-model-refresh").addEventListener("command", refreshModels);
 
 		// The key and the picker depend on the provider, the URL and the model
 		// The URL pref changes on every keystroke, so wait until typing pauses
@@ -167,15 +167,15 @@
 			for (let symbol of symbols) Zotero.Prefs.unregisterObserver(symbol);
 		}, { once: true });
 
-		let system = document.getElementById("cpb-system");
+		let system = document.getElementById("pb-system");
 		system.value = Zotero.Prefs.get(PREF + "systemPrompt", true) || "";
 		system.placeholder = buddy().DEFAULT_SYSTEM_PROMPT;
 		system.addEventListener("change", () => {
 			Zotero.Prefs.set(PREF + "systemPrompt", system.value, true);
 		});
 
-		setLabel("cpb-version", `Installed version: ${buddy().version}`);
-		document.getElementById("cpb-update-check").addEventListener("command", checkForUpdates);
+		setLabel("pb-version", `Installed version: ${buddy().version}`);
+		document.getElementById("pb-update-check").addEventListener("command", checkForUpdates);
 
 		buddy().loadPiModels().then(fillPicker);
 		fillPicker();

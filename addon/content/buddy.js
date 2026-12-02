@@ -1,14 +1,14 @@
 /* global Zotero, Services, Components, IOUtils, PathUtils, ChromeUtils */
 /* Paper Buddy: ask an AI model about highlighted passages in Zotero. */
 
-Zotero.ClaudePaperBuddy = {
+Zotero.PaperBuddy = {
 	id: null,
 	version: null,
 	rootURI: null,
 
-	PREF: "extensions.claudepaperbuddy.",
-	LOGIN_ORIGIN: "chrome://claudepaperbuddy",
-	FTL: "claude-paper-buddy.ftl",
+	PREF: "extensions.paperbuddy.",
+	LOGIN_ORIGIN: "chrome://paperbuddy",
+	FTL: "paper-buddy.ftl",
 	HTML_NS: "http://www.w3.org/1999/xhtml",
 	ANTHROPIC_URL: "https://api.anthropic.com/v1/messages",
 	ANTHROPIC_VERSION: "2026-10-21",
@@ -72,7 +72,13 @@ Zotero.ClaudePaperBuddy = {
 		this.version = version;
 		this.rootURI = rootURI;
 
-		this.storePath = PathUtils.join(Zotero.DataDirectory.dir, "claude-paper-buddy.json");
+		this.storePath = PathUtils.join(Zotero.DataDirectory.dir, "paper-buddy.json");
+		try {
+			await this.importFromOldName();
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
 		await this.loadStore();
 		try {
 			await this.migrateLegacyKey();
@@ -82,7 +88,7 @@ Zotero.ClaudePaperBuddy = {
 		}
 		await this.loadPiModels();
 		try {
-			let url = "chrome://claudepaperbuddy/content/panel.css";
+			let url = "chrome://paperbuddy/content/panel.css";
 			this.panelCSS = Zotero.File.getResourceAsync
 				? await Zotero.File.getResourceAsync(url)
 				: Zotero.File.getResource(url);
@@ -103,14 +109,14 @@ Zotero.ClaudePaperBuddy = {
 			src: rootURI + "content/prefs.xhtml",
 			scripts: [rootURI + "content/prefs-pane.js"],
 			label: "Paper Buddy",
-			image: "chrome://claudepaperbuddy/content/icons/buddy.svg",
+			image: "chrome://paperbuddy/content/icons/buddy.svg",
 		});
 
 		this.registerSection();
 
 		this.notifierID = Zotero.Notifier.registerObserver({
 			notify: (event, type, ids, extraData) => this.onNotify(event, type, ids, extraData),
-		}, ["item"], "claudePaperBuddy");
+		}, ["item"], "paperBuddy");
 
 		this._onAnnotationMenu = event => this.onAnnotationContextMenu(event);
 		Zotero.Reader.registerEventListener("createAnnotationContextMenu", this._onAnnotationMenu, id);
@@ -158,7 +164,7 @@ Zotero.ClaudePaperBuddy = {
 		let doc = win.document;
 		// Inline instead of <link>: Gecko caches linked chrome stylesheets until Zotero restarts,
 		// so after an update the panel would keep the old styles
-		doc.getElementById("cpb-stylesheet")?.remove();
+		doc.getElementById("pb-stylesheet")?.remove();
 		let style;
 		if (this.panelCSS) {
 			style = doc.createElementNS(this.HTML_NS, "style");
@@ -168,15 +174,15 @@ Zotero.ClaudePaperBuddy = {
 			// Couldn't read the file; a cached stylesheet beats none
 			style = doc.createElementNS(this.HTML_NS, "link");
 			style.rel = "stylesheet";
-			style.href = "chrome://claudepaperbuddy/content/panel.css";
+			style.href = "chrome://paperbuddy/content/panel.css";
 		}
-		style.id = "cpb-stylesheet";
+		style.id = "pb-stylesheet";
 		doc.documentElement.appendChild(style);
 	},
 
 	onMainWindowUnload(win) {
 		win.document.querySelector(`[href="${this.FTL}"]`)?.remove();
-		win.document.getElementById("cpb-stylesheet")?.remove();
+		win.document.getElementById("pb-stylesheet")?.remove();
 	},
 
 	// ---------------------------------------------------------------- prefs and keys
@@ -257,6 +263,32 @@ Zotero.ClaudePaperBuddy = {
 			.createInstance(Components.interfaces.nsILoginInfo);
 		info.init(this.LOGIN_ORIGIN, null, realm, "api-key", key, "", "");
 		await Services.logins.addLoginAsync(info);
+	},
+
+	// Up to 0.7 the plugin was installed as claude-paper-buddy@zotero-plugin and kept its data under
+	// "claudepaperbuddy" names. Copy the settings, API keys and conversations from there, once.
+	// The old copies stay where they are.
+	async importFromOldName() {
+		if (this.getPref("importedOldData")) return;
+		const OLD_PREF = "extensions.claudepaperbuddy.";
+		for (let name of Services.prefs.getChildList(OLD_PREF)) {
+			let target = this.PREF + name.slice(OLD_PREF.length);
+			if (!Services.prefs.prefHasUserValue(name) || Services.prefs.prefHasUserValue(target)) continue;
+			Zotero.Prefs.set(target, Zotero.Prefs.get(name, true), true);
+		}
+		let logins = await Services.logins.getAllLogins();
+		for (let old of logins.filter(l => l.origin === "chrome://claudepaperbuddy")) {
+			if ((await this._logins(old.httpRealm)).length) continue;
+			let info = Components.classes["@mozilla.org/login-manager/loginInfo;1"]
+				.createInstance(Components.interfaces.nsILoginInfo);
+			info.init(this.LOGIN_ORIGIN, null, old.httpRealm, "api-key", old.password, "", "");
+			await Services.logins.addLoginAsync(info);
+		}
+		let oldStore = PathUtils.join(Zotero.DataDirectory.dir, "claude-paper-buddy.json");
+		if (!(await IOUtils.exists(this.storePath)) && (await IOUtils.exists(oldStore))) {
+			await IOUtils.copy(oldStore, this.storePath);
+		}
+		this.setPref("importedOldData", true);
 	},
 
 	// Up to 0.6, there was one OpenAI-compatible key for every URL. Attach it to the current URL.
@@ -682,10 +714,10 @@ Zotero.ClaudePaperBuddy = {
 	// about 200px wide, so the names get squeezed to one letter per line. Give the buttons
 	// room to show each name on one line, as a vertical list.
 	fixColorLabels(doc) {
-		if (doc.getElementById("cpb-color-labels-v3")) return;
-		for (let old of ["cpb-color-labels", "cpb-color-labels-v2"]) doc.getElementById(old)?.remove();
+		if (doc.getElementById("pb-color-labels-v3")) return;
+		for (let old of ["pb-color-labels", "pb-color-labels-v2"]) doc.getElementById(old)?.remove();
 		let style = doc.createElement("style");
-		style.id = "cpb-color-labels-v3";
+		style.id = "pb-color-labels-v3";
 		// One color per line, like a menu, so the popup keeps roughly its normal width
 		style.textContent = `
 			.selection-popup { min-width: 210px !important; max-width: 240px !important; }
@@ -1316,17 +1348,17 @@ Zotero.ClaudePaperBuddy = {
 	// ---------------------------------------------------------------- panel
 
 	registerSection() {
-		let icon = "chrome://claudepaperbuddy/content/icons/buddy.svg";
+		let icon = "chrome://paperbuddy/content/icons/buddy.svg";
 		this.paneID = Zotero.ItemPaneManager.registerSection({
 			paneID: "claude-qa",
 			pluginID: this.id,
-			header: { l10nID: "cpb-section-header", icon },
-			sidenav: { l10nID: "cpb-section-sidenav", icon },
+			header: { l10nID: "pb-section-header", icon },
+			sidenav: { l10nID: "pb-section-sidenav", icon },
 			sectionButtons: [
 				{
-					type: "cpb-settings",
-					icon: "chrome://claudepaperbuddy/content/icons/settings.svg",
-					l10nID: "cpb-section-settings",
+					type: "pb-settings",
+					icon: "chrome://paperbuddy/content/icons/settings.svg",
+					l10nID: "pb-section-settings",
 					onClick: () => this.openPreferences(),
 				},
 			],
@@ -1418,24 +1450,24 @@ Zotero.ClaudePaperBuddy = {
 
 		let color = this.questionColor;
 		let colorName = this.COLORS[color] || "your question color";
-		let root = h("div", { class: "cpb-root" });
+		let root = h("div", { class: "pb-root" });
 
 		if (drafts.length) {
-			root.append(h("div", { class: "cpb-ready-bar" },
-				h("span", { class: "cpb-ready-text" },
+			root.append(h("div", { class: "pb-ready-bar" },
+				h("span", { class: "pb-ready-text" },
 					drafts.length === 1 ? "1 question ready" : `${drafts.length} questions ready`),
 				h("button", {
-					class: "cpb-ask",
+					class: "pb-ask",
 					style: `background: ${color}`,
 					onclick: () => this.askAll(drafts),
 				}, drafts.length === 1 ? "Ask" : "Ask all")));
 		}
 
 		if (!threads.length && !drafts.length) {
-			root.append(h("div", { class: "cpb-empty" },
-				h("span", { class: "cpb-swatch", style: `background: ${color}40; border-bottom-color: ${color}` }),
-				h("div", { class: "cpb-empty-title" }, "No questions on this paper yet"),
-				h("div", { class: "cpb-empty-text" },
+			root.append(h("div", { class: "pb-empty" },
+				h("span", { class: "pb-swatch", style: `background: ${color}40; border-bottom-color: ${color}` }),
+				h("div", { class: "pb-empty-title" }, "No questions on this paper yet"),
+				h("div", { class: "pb-empty-text" },
 					`Highlight a passage in ${colorName} and write your question in the comment. It shows up here, ready to ask.`)
 			));
 		}
@@ -1447,7 +1479,7 @@ Zotero.ClaudePaperBuddy = {
 				...drafts.map(a => ({ sort: a.annotationSortIndex || "", draft: a })),
 				...threads.map(t => ({ sort: t.sortIndex || "", thread: t })),
 			].sort((a, b) => a.sort.localeCompare(b.sort));
-			let list = h("div", { class: "cpb-list" });
+			let list = h("div", { class: "pb-list" });
 			for (let e of entries) {
 				list.append(e.draft
 					? this.renderDraft(h, e.draft)
@@ -1457,8 +1489,8 @@ Zotero.ClaudePaperBuddy = {
 		}
 
 		let ColorName = colorName[0].toUpperCase() + colorName.slice(1);
-		root.append(h("div", { class: "cpb-footer" },
-			h("span", { class: "cpb-dot", style: `background: ${color}` }),
+		root.append(h("div", { class: "pb-footer" },
+			h("span", { class: "pb-dot", style: `background: ${color}` }),
 			h("span", {}, this.getPref("autoAsk")
 				? `${ColorName} highlights with a comment are asked automatically`
 				: `${ColorName} highlights with a comment appear here, ready to ask`)
@@ -1466,32 +1498,32 @@ Zotero.ClaudePaperBuddy = {
 
 		this.reloadPiModelsSoon();
 		let menulist = doc.createXULElement("menulist");
-		menulist.className = "cpb-model-menu";
+		menulist.className = "pb-model-menu";
 		menulist.setAttribute("sizetopopup", "none");
 		menulist.setAttribute("aria-label", "Model");
 		this.fillModelMenu(menulist);
 		menulist.addEventListener("command", () => this.applyChoice(menulist.value));
-		root.append(h("div", { class: "cpb-model-row" },
-			h("span", { class: "cpb-model-label" }, "Model"),
+		root.append(h("div", { class: "pb-model-row" },
+			h("span", { class: "pb-model-label" }, "Model"),
 			menulist));
 
 		let pdf = this.pdfAttachmentFor(item);
 		if (pdf && threads.some(t => t.messages.some(m => m.role === "assistant"))) {
 			let status = this.exportStatus.get(item.id);
-			root.append(h("div", { class: "cpb-export-row" },
+			root.append(h("div", { class: "pb-export-row" },
 				h("a", {
 					href: "#",
-					class: "cpb-link",
+					class: "pb-link",
 					title: "Save a copy of the PDF with your highlights. Each question's comment also holds the answer, so it shows as a note at that passage in any PDF viewer.",
 					onclick: (e) => {
 						e.preventDefault();
 						this.exportPDF(item, doc.defaultView);
 					},
 				}, "Export PDF with answers…"),
-				status ? h("span", { class: "cpb-export-status" }, status.text) : null,
+				status ? h("span", { class: "pb-export-status" }, status.text) : null,
 				status?.path ? h("a", {
 					href: "#",
-					class: "cpb-link",
+					class: "pb-link",
 					onclick: (e) => {
 						e.preventDefault();
 						Zotero.File.reveal(status.path);
@@ -1506,24 +1538,24 @@ Zotero.ClaudePaperBuddy = {
 
 	renderDraft(h, a) {
 		let color = a.annotationColor || this.questionColor;
-		let card = h("div", { class: "cpb-card cpb-draft" });
-		card.append(h("div", { class: "cpb-head" },
-			h("span", { class: "cpb-dot", style: `background: ${color}` }),
-			h("span", { class: "cpb-page" }, a.annotationPageLabel ? `Page ${a.annotationPageLabel}` : "Highlight"),
-			h("span", { class: "cpb-spacer" }),
-			h("span", { class: "cpb-status" }, "Not asked yet")));
+		let card = h("div", { class: "pb-card pb-draft" });
+		card.append(h("div", { class: "pb-head" },
+			h("span", { class: "pb-dot", style: `background: ${color}` }),
+			h("span", { class: "pb-page" }, a.annotationPageLabel ? `Page ${a.annotationPageLabel}` : "Highlight"),
+			h("span", { class: "pb-spacer" }),
+			h("span", { class: "pb-status" }, "Not asked yet")));
 		if (a.annotationType === "image") {
 			let src = this.imageURL({ libraryID: a.libraryID, annotationKey: a.key });
-			if (src) card.append(h("img", { class: "cpb-figure", src, alt: "Selected figure" }));
+			if (src) card.append(h("img", { class: "pb-figure", src, alt: "Selected figure" }));
 		}
 		else if (a.annotationText) {
-			card.append(h("div", { class: "cpb-quote", style: `border-left-color: ${color}` }, a.annotationText));
+			card.append(h("div", { class: "pb-quote", style: `border-left-color: ${color}` }, a.annotationText));
 		}
-		card.append(h("div", { class: "cpb-msg cpb-user" },
-			h("span", { class: "cpb-who" }, "You "), (a.annotationComment || "").trim()));
-		card.append(h("div", { class: "cpb-actions" },
+		card.append(h("div", { class: "pb-msg pb-user" },
+			h("span", { class: "pb-who" }, "You "), (a.annotationComment || "").trim()));
+		card.append(h("div", { class: "pb-actions" },
 			h("button", {
-				class: "cpb-ask",
+				class: "pb-ask",
 				style: `background: ${this.questionColor}`,
 				onclick: () => this.ask(a).catch(e => Zotero.logError(e)),
 			}, "Ask")));
@@ -1532,13 +1564,13 @@ Zotero.ClaudePaperBuddy = {
 
 	renderThread(h, doc, t, expanded) {
 		let firstQuestion = t.messages[0]?.content || "";
-		let dot = h("span", { class: "cpb-dot", style: `background: ${t.color || this.questionColor}` });
+		let dot = h("span", { class: "pb-dot", style: `background: ${t.color || this.questionColor}` });
 		let pageLabel = t.page ? `Page ${t.page}` : "Highlight";
 
 		if (!expanded) {
 			let status = t.status === "pending" ? "Asking…" : t.status === "error" ? "Failed" : "";
 			return h("button", {
-				class: "cpb-card cpb-collapsed",
+				class: "pb-card pb-collapsed",
 				title: firstQuestion,
 				onclick: () => {
 					this.expanded.set(t.id, true);
@@ -1546,27 +1578,27 @@ Zotero.ClaudePaperBuddy = {
 				},
 			},
 			dot,
-			h("span", { class: "cpb-page" }, pageLabel),
-			h("span", { class: "cpb-oneline" }, firstQuestion),
-			status ? h("span", { class: "cpb-status" }, status) : null,
-			h("span", { class: "cpb-chevron", "aria-hidden": "true" }, "›"));
+			h("span", { class: "pb-page" }, pageLabel),
+			h("span", { class: "pb-oneline" }, firstQuestion),
+			status ? h("span", { class: "pb-status" }, status) : null,
+			h("span", { class: "pb-chevron", "aria-hidden": "true" }, "›"));
 		}
 
-		let card = h("div", { class: "cpb-card" + (t.status === "pending" ? " cpb-active" : "") });
-		card.append(h("div", { class: "cpb-head" },
+		let card = h("div", { class: "pb-card" + (t.status === "pending" ? " pb-active" : "") });
+		card.append(h("div", { class: "pb-head" },
 			dot,
-			h("span", { class: "cpb-page" }, pageLabel),
-			h("span", { class: "cpb-spacer" }),
+			h("span", { class: "pb-page" }, pageLabel),
+			h("span", { class: "pb-spacer" }),
 			h("a", {
 				href: "#",
-				class: "cpb-link",
+				class: "pb-link",
 				onclick: (e) => {
 					e.preventDefault();
 					this.showInPDF(t);
 				},
 			}, "Show in PDF"),
 			h("button", {
-				class: "cpb-icon-button",
+				class: "pb-icon-button",
 				title: "Collapse",
 				"aria-label": "Collapse",
 				onclick: () => {
@@ -1578,31 +1610,31 @@ Zotero.ClaudePaperBuddy = {
 
 		if (t.kind === "image") {
 			let src = this.imageURL(t);
-			if (src) card.append(h("img", { class: "cpb-figure", src, alt: "Selected figure" }));
+			if (src) card.append(h("img", { class: "pb-figure", src, alt: "Selected figure" }));
 		}
 		else if (t.quote) {
-			card.append(h("div", { class: "cpb-quote", style: `border-left-color: ${t.color || this.questionColor}` }, t.quote));
+			card.append(h("div", { class: "pb-quote", style: `border-left-color: ${t.color || this.questionColor}` }, t.quote));
 		}
 
 		t.messages.forEach((m, i) => {
 			if (m.role === "user") {
-				card.append(h("div", { class: "cpb-msg cpb-user" + (i > 0 ? " cpb-followup" : "") },
-					h("span", { class: "cpb-who" }, "You "), m.content));
+				card.append(h("div", { class: "pb-msg pb-user" + (i > 0 ? " pb-followup" : "") },
+					h("span", { class: "pb-who" }, "You "), m.content));
 			}
 			else {
-				let answer = h("div", { class: "cpb-msg cpb-answer" });
-				answer.append(h("span", { class: "cpb-who cpb-claude" }, this.answererName(m.model) + " "));
+				let answer = h("div", { class: "pb-msg pb-answer" });
+				answer.append(h("span", { class: "pb-who pb-answerer" }, this.answererName(m.model) + " "));
 				let md = this.htmlFragment(doc, this.markdownToHTML(m.content));
 				answer.append(md);
 				// Long answers start clamped, with a toggle
 				if (m.content.length > 600) {
 					let key = t.id + "#" + i;
 					let open = this.openAnswers.has(key);
-					if (!open) answer.classList.add("cpb-clamped");
+					if (!open) answer.classList.add("pb-clamped");
 					card.append(answer);
 					card.append(h("a", {
 						href: "#",
-						class: "cpb-link cpb-more",
+						class: "pb-link pb-more",
 						onclick: (e) => {
 							e.preventDefault();
 							if (open) this.openAnswers.delete(key);
@@ -1617,21 +1649,21 @@ Zotero.ClaudePaperBuddy = {
 		});
 
 		if (t.status === "pending") {
-			card.append(h("div", { class: "cpb-pending" },
-				h("span", { class: "cpb-spinner", style: `border-top-color: ${this.questionColor}` }),
+			card.append(h("div", { class: "pb-pending" },
+				h("span", { class: "pb-spinner", style: `border-top-color: ${this.questionColor}` }),
 				t.error ? t.error : "Asking…"));
 		}
 		else if (t.status === "error") {
-			card.append(h("div", { class: "cpb-error" }, t.error || "Something went wrong."));
-			card.append(h("div", { class: "cpb-actions" },
-				h("button", { class: "cpb-button", onclick: () => this.retry(t.id) }, "Retry"),
+			card.append(h("div", { class: "pb-error" }, t.error || "Something went wrong."));
+			card.append(h("div", { class: "pb-actions" },
+				h("button", { class: "pb-button", onclick: () => this.retry(t.id) }, "Retry"),
 				/API key|model name|base URL/.test(t.error || "")
-					? h("button", { class: "cpb-button", onclick: () => this.openPreferences() }, "Open settings")
+					? h("button", { class: "pb-button", onclick: () => this.openPreferences() }, "Open settings")
 					: null));
 		}
 		else if (t.status === "done") {
 			let input = h("input", {
-				class: "cpb-input",
+				class: "pb-input",
 				type: "text",
 				placeholder: "Ask a follow-up…",
 				"aria-label": "Follow-up question",
@@ -1648,20 +1680,20 @@ Zotero.ClaudePaperBuddy = {
 					send();
 				}
 			});
-			card.append(h("div", { class: "cpb-compose" },
+			card.append(h("div", { class: "pb-compose" },
 				input,
 				h("button", {
-					class: "cpb-send",
+					class: "pb-send",
 					style: `background: ${this.questionColor}`,
 					title: "Send",
 					"aria-label": "Send follow-up",
 					onclick: send,
 				}, "↑")));
 			let last = [...t.messages].reverse().find(m => m.role === "assistant");
-			card.append(h("div", { class: "cpb-actions cpb-small" },
+			card.append(h("div", { class: "pb-actions pb-small" },
 				h("a", {
 					href: "#",
-					class: "cpb-link",
+					class: "pb-link",
 					onclick: (e) => {
 						e.preventDefault();
 						this.askAgain(t.id);
@@ -1669,7 +1701,7 @@ Zotero.ClaudePaperBuddy = {
 				}, "Ask again"),
 				last ? h("a", {
 					href: "#",
-					class: "cpb-link",
+					class: "pb-link",
 					onclick: (e) => {
 						e.preventDefault();
 						Zotero.Utilities.Internal.copyTextToClipboard(last.content);
@@ -1677,7 +1709,7 @@ Zotero.ClaudePaperBuddy = {
 				}, "Copy answer") : null,
 				h("a", {
 					href: "#",
-					class: "cpb-link",
+					class: "pb-link",
 					onclick: (e) => {
 						e.preventDefault();
 						this.confirmingRemove = t.id;
@@ -1685,18 +1717,18 @@ Zotero.ClaudePaperBuddy = {
 					},
 				}, "Delete")));
 			if (this.confirmingRemove === t.id) {
-				card.append(h("div", { class: "cpb-confirm" },
+				card.append(h("div", { class: "pb-confirm" },
 					h("span", {}, "Delete this question, its answers and the highlight in the PDF?"),
-					h("span", { class: "cpb-confirm-buttons" },
+					h("span", { class: "pb-confirm-buttons" },
 						h("button", {
-							class: "cpb-button cpb-danger",
+							class: "pb-button pb-danger",
 							onclick: () => {
 								this.confirmingRemove = null;
 								this.removeThread(t.id).catch(e => Zotero.logError(e));
 							},
 						}, "Delete"),
 						h("button", {
-							class: "cpb-button",
+							class: "pb-button",
 							onclick: () => {
 								this.confirmingRemove = null;
 								this.refreshSections();
@@ -1710,7 +1742,7 @@ Zotero.ClaudePaperBuddy = {
 	htmlFragment(doc, html) {
 		let parsed = new doc.defaultView.DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
 		let wrapper = doc.importNode(parsed.body.firstChild, true);
-		wrapper.className = "cpb-md";
+		wrapper.className = "pb-md";
 		// Open links in the system browser instead of inside Zotero
 		for (let a of wrapper.querySelectorAll("a")) {
 			let href = a.getAttribute("href");
@@ -1790,7 +1822,7 @@ Zotero.ClaudePaperBuddy = {
 			let scope = {};
 			Services.scriptloader.loadSubScript(this.rootURI + "content/lib/pdf-lib.min.js", scope);
 			Services.scriptloader.loadSubScript(this.rootURI + "content/margin-notes.js", scope);
-			this._pdfTools = { PDFLib: scope.PDFLib, MarginNotes: scope.CPBMarginNotes };
+			this._pdfTools = { PDFLib: scope.PDFLib, MarginNotes: scope.PBMarginNotes };
 		}
 		return this._pdfTools;
 	},

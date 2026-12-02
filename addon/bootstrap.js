@@ -10,32 +10,32 @@ async function startup({ id, version, rootURI }) {
 		.getService(Components.interfaces.amIAddonManagerStartup);
 	var manifestURI = Services.io.newURI(rootURI + "manifest.json");
 	chromeHandle = aomStartup.registerChrome(manifestURI, [
-		["content", "claudepaperbuddy", rootURI + "content/"],
+		["content", "paperbuddy", rootURI + "content/"],
 	]);
 
 	Services.scriptloader.loadSubScript(rootURI + "content/buddy.js");
-	await Zotero.ClaudePaperBuddy.startup({ id, version, rootURI });
+	await Zotero.PaperBuddy.startup({ id, version, rootURI });
 
 	for (let win of Zotero.getMainWindows()) {
-		Zotero.ClaudePaperBuddy.onMainWindowLoad(win);
+		Zotero.PaperBuddy.onMainWindowLoad(win);
 	}
 }
 
 function onMainWindowLoad({ window }) {
-	Zotero.ClaudePaperBuddy?.onMainWindowLoad(window);
+	Zotero.PaperBuddy?.onMainWindowLoad(window);
 }
 
 function onMainWindowUnload({ window }) {
-	Zotero.ClaudePaperBuddy?.onMainWindowUnload(window);
+	Zotero.PaperBuddy?.onMainWindowUnload(window);
 }
 
 function shutdown() {
-	if (Zotero.ClaudePaperBuddy) {
+	if (Zotero.PaperBuddy) {
 		for (let win of Zotero.getMainWindows()) {
-			Zotero.ClaudePaperBuddy.onMainWindowUnload(win);
+			Zotero.PaperBuddy.onMainWindowUnload(win);
 		}
-		Zotero.ClaudePaperBuddy.shutdown();
-		delete Zotero.ClaudePaperBuddy;
+		Zotero.PaperBuddy.shutdown();
+		delete Zotero.PaperBuddy;
 	}
 	if (chromeHandle) {
 		chromeHandle.destruct();

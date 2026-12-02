@@ -1,7 +1,7 @@
-cpb-section-header =
+pb-section-header =
     .label = Paper Buddy
-cpb-section-sidenav =
+pb-section-sidenav =
     .tooltiptext = Paper Buddy
-cpb-section-settings =
+pb-section-settings =
     .tooltiptext = Paper Buddy settings
-cpb-pref-title = Paper Buddy
+pb-pref-title = Paper Buddy

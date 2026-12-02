@@ -10,7 +10,7 @@
   },
   "applications": {
     "zotero": {
-      "id": "claude-paper-buddy@zotero-plugin",
+      "id": "paper-buddy@gronuj.github.io",
       "update_url": "https://github.com/GronuJ/zotero-paper-buddy/releases/latest/download/update.json",
       "strict_min_version": "7.0",
       "strict_max_version": "10.*"
