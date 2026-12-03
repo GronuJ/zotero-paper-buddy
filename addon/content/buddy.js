@@ -549,7 +549,9 @@ Zotero.PaperBuddy = {
 					removed = true;
 				}
 			}
+			// Redraw even without a thread, so a deleted question highlight leaves the panel
 			if (removed) this.changed(null);
+			else this.refreshSoon();
 			return;
 		}
 		if (event !== "add" && event !== "modify") return;
@@ -1755,23 +1757,26 @@ Zotero.PaperBuddy = {
 	},
 
 	// Deletes the thread and the highlight it was asked from. Without the highlight going too,
-	// a commented question highlight would just come back as "Not asked yet".
+	// a commented question highlight would just come back as "Not asked yet". The highlight goes
+	// first, so the panel never redraws while it exists without its thread.
 	async removeThread(threadID) {
 		let thread = this.getThread(threadID);
 		if (!thread) return;
+		let annotation = Zotero.Items.getByLibraryAndKey(thread.libraryID, thread.annotationKey);
+		if (annotation && annotation.isAnnotation?.()) {
+			try {
+				await annotation.eraseTx();
+			}
+			catch (e) {
+				// For example a read-only group library. The highlight stays, and shows up as not asked yet.
+				Zotero.logError(e);
+			}
+		}
+		// Erasing usually drops the thread already, through the delete notifier
 		delete this.store.threads[threadID];
 		this.expanded.delete(threadID);
 		this.changed(null);
 		this.writeNoteSoon(thread);
-		let annotation = Zotero.Items.getByLibraryAndKey(thread.libraryID, thread.annotationKey);
-		if (!annotation || !annotation.isAnnotation?.()) return;
-		try {
-			await annotation.eraseTx();
-		}
-		catch (e) {
-			// For example a read-only group library. The highlight stays, and shows up as not asked yet.
-			Zotero.logError(e);
-		}
 	},
 
 	// ---------------------------------------------------------------- export
