@@ -4,6 +4,7 @@ What changed for people using Paper Buddy. The downloads are on the [releases pa
 
 ## Unreleased
 
+- New logo, in the plugin list and the side panel.
 - Failed questions can be deleted from the panel.
 - "Ask Paper Buddy" in the right-click menu asks before it replaces a conversation that already has answers.
 - The export link only appears when the PDF itself has answers.

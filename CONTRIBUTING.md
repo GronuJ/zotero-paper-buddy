@@ -21,7 +21,7 @@ addon/                  Everything that ships in the .xpi
   content/lib/          pdf-lib 1.17.1 (MIT), unmodified dist/pdf-lib.min.js from npm
   locale/en-US/         Fluent strings
 CHANGELOG.md            What changed in each version
-docs/images/            Screenshots for the README
+docs/images/            Screenshots for the README, and the preview image for GitHub
 scripts/build.mjs       Builds the .xpi and update.json into build/
 scripts/release.mjs     Bumps the version, tags and pushes a release
 ```
