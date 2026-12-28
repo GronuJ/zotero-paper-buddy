@@ -46,6 +46,9 @@ Zotero.PaperBuddy = {
 		detailed: "Answer thoroughly, using short lists or headings where they help.",
 	},
 
+	// Added to every system prompt, custom ones too, because the panel can't show LaTeX
+	FORMAT_INSTRUCTIONS: "Write math in plain text or Unicode, such as h = 8 or √dₖ, never as LaTeX.",
+
 	// State
 	store: { threads: {}, notes: {} },
 	storePath: null,
@@ -64,6 +67,8 @@ Zotero.PaperBuddy = {
 	prefObservers: [],
 	confirmingRemove: null, // thread id whose Remove link was clicked once
 	exportStatus: new Map(), // item id -> message after an export
+	followUpDrafts: new Map(), // thread id -> follow-up typed but not sent yet
+	stopped: false, // set on shutdown, so a late answer can't overwrite the next version's data
 
 	// ---------------------------------------------------------------- lifecycle
 
@@ -130,6 +135,12 @@ Zotero.PaperBuddy = {
 	},
 
 	shutdown() {
+		if (this._saveTimer) {
+			clearTimeout(this._saveTimer);
+			this._saveTimer = null;
+			this.writeStore();
+		}
+		this.stopped = true;
 		if (this.notifierID) {
 			Zotero.Notifier.unregisterObserver(this.notifierID);
 			this.notifierID = null;
@@ -226,7 +237,6 @@ Zotero.PaperBuddy = {
 		}
 	},
 
-	// Local servers such as Ollama or llama.cpp often don't need a key
 	isLocalURL(url) {
 		try {
 			return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(new URL(url).hostname);
@@ -234,6 +244,11 @@ Zotero.PaperBuddy = {
 		catch (e) {
 			return false;
 		}
+	},
+
+	// Local servers such as Ollama or llama.cpp often don't need a key
+	get keyOptional() {
+		return this.provider === "openai" && this.isLocalURL(this.baseURL);
 	},
 
 	// Anthropic has one key. OpenAI-compatible keys are stored per base URL, so switching
@@ -247,6 +262,12 @@ Zotero.PaperBuddy = {
 		return all.filter(l => l.origin === this.LOGIN_ORIGIN && l.httpRealm === realm);
 	},
 
+	// Zotero 11 only has the async version, Zotero 7 only the old one
+	async _removeLogin(login) {
+		if (Services.logins.removeLoginAsync) await Services.logins.removeLoginAsync(login);
+		else Services.logins.removeLogin(login);
+	},
+
 	async getAPIKey(provider = this.provider, baseURL = this.baseURL) {
 		let logins = await this._logins(this.keyRealm(provider, baseURL));
 		return logins.length ? logins[0].password : "";
@@ -255,7 +276,7 @@ Zotero.PaperBuddy = {
 	async setAPIKey(provider, key, baseURL = this.baseURL) {
 		let realm = this.keyRealm(provider, baseURL);
 		for (let login of await this._logins(realm)) {
-			Services.logins.removeLogin(login);
+			await this._removeLogin(login);
 		}
 		key = (key || "").trim();
 		if (!key) return;
@@ -300,7 +321,7 @@ Zotero.PaperBuddy = {
 			await this.setAPIKey("openai", legacy[0].password, base);
 		}
 		for (let login of legacy) {
-			Services.logins.removeLogin(login);
+			await this._removeLogin(login);
 		}
 	},
 
@@ -499,16 +520,40 @@ Zotero.PaperBuddy = {
 
 	_saveTimer: null,
 	saveStore() {
+		if (this.stopped) return;
 		if (this._saveTimer) clearTimeout(this._saveTimer);
-		this._saveTimer = setTimeout(async () => {
+		this._saveTimer = setTimeout(() => {
 			this._saveTimer = null;
-			try {
-				await IOUtils.writeJSON(this.storePath, this.store, { tmpPath: this.storePath + ".tmp" });
-			}
-			catch (e) {
-				Zotero.logError(e);
-			}
+			this.writeStore();
 		}, 300);
+	},
+
+	async writeStore() {
+		try {
+			await IOUtils.writeJSON(this.storePath, this.store, { tmpPath: this.storePath + ".tmp" });
+		}
+		catch (e) {
+			Zotero.logError(e);
+		}
+	},
+
+	hasAnswer(thread) {
+		return !!thread && thread.messages.some(m => m.role === "assistant");
+	},
+
+	bySortIndex(a, b) {
+		return (a.sortIndex || "").localeCompare(b.sortIndex || "") || a.createdAt - b.createdAt;
+	},
+
+	// The attachments an item's questions can be on: its own, or the item itself if it is one
+	attachmentsForItem(item) {
+		if (item?.isRegularItem()) return item.getAttachments().map(id => Zotero.Items.get(id)).filter(Boolean);
+		return item?.isAttachment() ? [item] : [];
+	},
+
+	// An annotation's comment without Zotero's formatting tags
+	plainComment(annotation) {
+		return (annotation.annotationComment || "").replace(/<\/?(i|b|sub|sup)>/g, "");
 	},
 
 	threadID(annotation) {
@@ -565,6 +610,8 @@ Zotero.PaperBuddy = {
 			let item = Zotero.Items.get(id);
 			if (!item || !item.isAnnotation?.()) continue;
 			if (!this.isQuestion(item)) continue;
+			// Came in through sync, so it was made on another computer or by someone else
+			if (item.synced) continue;
 			let existing = this.getThread(this.threadID(item));
 			if (existing) continue; // already asked; use Ask again in the panel
 			this.scheduleAsk(item.id);
@@ -582,19 +629,8 @@ Zotero.PaperBuddy = {
 
 	// Question highlights on these attachments that haven't been asked yet
 	draftsForItem(item) {
-		if (!item) return [];
-		let attachments;
-		if (item.isRegularItem()) {
-			attachments = item.getAttachments().map(id => Zotero.Items.get(id)).filter(Boolean);
-		}
-		else if (item.isAttachment()) {
-			attachments = [item];
-		}
-		else {
-			return [];
-		}
 		let drafts = [];
-		for (let attachment of attachments) {
+		for (let attachment of this.attachmentsForItem(item)) {
 			if (!attachment.isFileAttachment?.()) continue;
 			let annotations;
 			try {
@@ -641,11 +677,10 @@ Zotero.PaperBuddy = {
 		});
 	},
 
-	// "Ask Claude" box in the popup that appears when text is selected in the PDF
+	// "Ask about this…" box in the popup that appears when text is selected in the PDF
 	onTextSelectionPopup({ reader, doc, params, append }) {
 		let selection = params.annotation;
 		if (!selection || !selection.text) return;
-
 
 		let container = doc.createElement("div");
 		// Take the popup's existing width instead of setting one, so its color buttons keep their layout
@@ -712,23 +747,24 @@ Zotero.PaperBuddy = {
 		append(container);
 	},
 
-	// Ethereal Style adds names to the popup's color buttons, but Zotero 10 keeps that popup
-	// about 200px wide, so the names get squeezed to one letter per line. Give the buttons
-	// room to show each name on one line, as a vertical list.
+	// Ethereal Style adds names (.color-name) to the popup's color buttons, but Zotero 10 keeps
+	// that popup about 200px wide, so the names get squeezed to one letter per line. Give the
+	// buttons room to show each name on one line, as a vertical list. Without names, the popup
+	// keeps Zotero's own row of colors.
 	fixColorLabels(doc) {
-		if (doc.getElementById("pb-color-labels-v3")) return;
-		for (let old of ["pb-color-labels", "pb-color-labels-v2"]) doc.getElementById(old)?.remove();
+		if (doc.getElementById("pb-color-labels-v4")) return;
+		for (let old of ["pb-color-labels", "pb-color-labels-v2", "pb-color-labels-v3"]) doc.getElementById(old)?.remove();
 		let style = doc.createElement("style");
-		style.id = "pb-color-labels-v3";
+		style.id = "pb-color-labels-v4";
 		// One color per line, like a menu, so the popup keeps roughly its normal width
 		style.textContent = `
-			.selection-popup { min-width: 210px !important; max-width: 240px !important; }
-			.selection-popup .colors {
+			.selection-popup:has(.color-name) { min-width: 210px !important; max-width: 240px !important; }
+			.selection-popup .colors:has(.color-name) {
 				display: grid !important;
 				grid-template-columns: 1fr !important;
 				gap: 1px !important;
 			}
-			.selection-popup .colors > * {
+			.selection-popup .colors:has(.color-name) > * {
 				width: 100% !important;
 				min-width: 0 !important;
 				max-width: none !important;
@@ -744,15 +780,15 @@ Zotero.PaperBuddy = {
 				font-size: 12px !important;
 				overflow: visible !important;
 			}
-			.selection-popup .colors > :hover {
+			.selection-popup .colors:has(.color-name) > :hover {
 				background: var(--fill-quinary, rgba(127, 127, 127, 0.18)) !important;
 			}
-			.selection-popup .colors > *,
-			.selection-popup .colors > * *,
-			.selection-popup .colors > *::before,
-			.selection-popup .colors > *::after,
-			.selection-popup .colors > * *::before,
-			.selection-popup .colors > * *::after {
+			.selection-popup .colors:has(.color-name) > *,
+			.selection-popup .colors:has(.color-name) > * *,
+			.selection-popup .colors:has(.color-name) > *::before,
+			.selection-popup .colors:has(.color-name) > *::after,
+			.selection-popup .colors:has(.color-name) > * *::before,
+			.selection-popup .colors:has(.color-name) > * *::after {
 				position: static !important;
 				transform: none !important;
 				writing-mode: horizontal-tb !important;
@@ -761,11 +797,11 @@ Zotero.PaperBuddy = {
 				overflow-wrap: normal !important;
 				flex-shrink: 0;
 			}
-			.selection-popup .colors > * :not(svg):not(img):not(svg *),
-			.selection-popup .colors > *::before,
-			.selection-popup .colors > *::after,
-			.selection-popup .colors > * :not(svg):not(svg *)::before,
-			.selection-popup .colors > * :not(svg):not(svg *)::after {
+			.selection-popup .colors:has(.color-name) > * :not(svg):not(img):not(svg *),
+			.selection-popup .colors:has(.color-name) > *::before,
+			.selection-popup .colors:has(.color-name) > *::after,
+			.selection-popup .colors:has(.color-name) > * :not(svg):not(svg *)::before,
+			.selection-popup .colors:has(.color-name) > * :not(svg):not(svg *)::after {
 				width: auto !important;
 				max-width: none !important;
 			}
@@ -778,7 +814,7 @@ Zotero.PaperBuddy = {
 	async ask(annotation, { fresh = false } = {}) {
 		let id = this.threadID(annotation);
 		let thread = this.getThread(id);
-		let comment = (annotation.annotationComment || "").trim();
+		let comment = this.plainComment(annotation).trim();
 		let text = (annotation.annotationText || "").trim();
 		let attachment = annotation.parentItem;
 
@@ -845,7 +881,7 @@ Zotero.PaperBuddy = {
 
 	async _run(thread) {
 		// The thread may have been deleted while it waited in the queue
-		if (this.store.threads[thread.id] !== thread) return;
+		if (this.stopped || this.store.threads[thread.id] !== thread) return;
 		try {
 			let result = await this.callModelWithRetries(thread);
 			let message = { role: "assistant", content: result.text, model: result.model };
@@ -858,6 +894,7 @@ Zotero.PaperBuddy = {
 			thread.status = "error";
 			thread.error = e.userMessage || ("Something went wrong: " + e.message);
 		}
+		if (this.stopped) return;
 		this.changed(thread);
 		if (thread.status === "done") {
 			this.writeNoteSoon(thread);
@@ -877,7 +914,7 @@ Zotero.PaperBuddy = {
 				thread.error = `${e.userMessage} Trying again in ${seconds} s.`;
 				this.changed(thread);
 				await Zotero.Promise.delay(seconds * 1000);
-				if (this.store.threads[thread.id] !== thread) throw e;
+				if (this.stopped || this.store.threads[thread.id] !== thread) throw e;
 				thread.error = null;
 				this.changed(thread);
 			}
@@ -917,6 +954,7 @@ Zotero.PaperBuddy = {
 			catch (e) {
 				Zotero.logError(e);
 			}
+			if (attachment.isPDFAttachment()) paperText = this.markPages(paperText, thread);
 			if (!paperText) {
 				note = "(The full text of this paper isn't indexed in Zotero, so only the highlighted passage is available.)";
 			}
@@ -925,8 +963,11 @@ Zotero.PaperBuddy = {
 		let max = Number(this.getPref("maxContextChars")) || 0;
 		if (!max) max = this.provider === "anthropic" ? 1500000 : 48000;
 		if (paperText.length > max) {
-			paperText = this.excerptAround(paperText, thread.quote, max);
-			note = "(The paper is long, so this is an excerpt around the highlighted passage, not the whole text.)";
+			let excerpt = this.excerptAround(paperText, thread.quote, this.pageMarker(thread), max);
+			paperText = excerpt.text;
+			note = excerpt.found
+				? "(The paper is long, so this is an excerpt around the highlighted passage, not the whole text.)"
+				: "(The paper is long, so this is only its beginning. The highlighted passage may not be in it.)";
 		}
 
 		let parts = [];
@@ -936,13 +977,33 @@ Zotero.PaperBuddy = {
 		return parts.join("\n\n") || "(No paper text available.)";
 	},
 
-	excerptAround(text, quote, max) {
+	// How far the paper's own page numbers are from the PDF's, for example 6000 in a journal article
+	pageOffset(thread) {
+		let index = parseInt(thread.sortIndex, 10); // starts with the page index, such as "00003|..."
+		return /^\d+$/.test(thread.page || "") && Number.isFinite(index) ? Number(thread.page) - (index + 1) : 0;
+	},
+
+	pageMarker(thread, index = parseInt(thread.sortIndex, 10)) {
+		let number = index + 1 + this.pageOffset(thread);
+		return number > 0 ? `[Page ${number}]` : `[PDF page ${index + 1}]`;
+	},
+
+	// Zotero separates pages with form feeds. Label them, so the model can cite page numbers.
+	markPages(text, thread) {
+		if (!text.includes("\f")) return text;
+		return text.split("\f").map((page, i) => this.pageMarker(thread, i) + "\n" + page.trim()).join("\n\n");
+	},
+
+	// Centered on the quote or, for figures and quotes that aren't found, on the page they're on
+	excerptAround(text, quote, pageMarker, max) {
 		let probe = (quote || "").replace(/\s+/g, " ").trim().slice(0, 60);
 		let flat = text.replace(/\s+/g, " ");
 		let pos = probe ? flat.indexOf(probe) : -1;
-		if (pos < 0) return flat.slice(0, max);
+		if (pos < 0) pos = flat.indexOf(pageMarker);
+		if (pos < 0) return { text: flat.slice(0, max) + "…", found: false };
 		let start = Math.max(0, Math.min(pos - Math.floor(max / 2), flat.length - max));
-		return (start > 0 ? "…" : "") + flat.slice(start, start + max) + (start + max < flat.length ? "…" : "");
+		let excerpt = (start > 0 ? "…" : "") + flat.slice(start, start + max) + (start + max < flat.length ? "…" : "");
+		return { text: excerpt, found: true };
 	},
 
 	questionBlock(thread) {
@@ -960,7 +1021,7 @@ Zotero.PaperBuddy = {
 	async callModel(thread) {
 		let provider = this.provider;
 		let key = await this.getAPIKey(provider);
-		if (!key && !(provider === "openai" && this.isLocalURL(this.baseURL))) {
+		if (!key && !this.keyOptional) {
 			throw this.userError(provider === "openai"
 				? `Add your API key for ${this.hostOf(this.baseURL) || "this URL"} in Zotero › Settings › Paper Buddy first.`
 				: "Add your API key in Zotero › Settings › Paper Buddy first.");
@@ -972,7 +1033,7 @@ Zotero.PaperBuddy = {
 		let context = await this.buildContext(thread);
 		let system = (this.getPref("systemPrompt") || "").trim() || this.DEFAULT_SYSTEM_PROMPT;
 		let length = this.LENGTH_INSTRUCTIONS[this.getPref("answerLength")] || this.LENGTH_INSTRUCTIONS.short;
-		system += "\n\n" + length;
+		system += "\n\n" + length + "\n\n" + this.FORMAT_INSTRUCTIONS;
 		let rest = thread.messages.slice(1).map(m => ({ role: m.role, content: m.content }));
 		let image = thread.kind === "image" ? await this.annotationImage(thread) : null;
 
@@ -1040,7 +1101,7 @@ Zotero.PaperBuddy = {
 	async testConnection() {
 		let provider = this.provider;
 		let key = await this.getAPIKey(provider);
-		if (!key && !(provider === "openai" && this.isLocalURL(this.baseURL))) throw this.userError("Save a key first.");
+		if (!key && !this.keyOptional) throw this.userError("Save a key first.");
 		let model = this.modelName;
 		if (!model) throw this.userError("Set a model name first.");
 		let messages = [{ role: "user", content: "Reply with the single word OK." }];
@@ -1116,7 +1177,6 @@ Zotero.PaperBuddy = {
 		let text = data?.choices?.[0]?.message?.content || "";
 		text = text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 		if (!text) throw this.userError("The model returned an empty answer. Try again.");
-		this.refreshSections();
 		return { text, model: data?.model || model };
 	},
 
@@ -1209,7 +1269,8 @@ Zotero.PaperBuddy = {
 			para = [];
 		};
 		let flushList = () => {
-			if (list) out.push(`<${list.type}>` + list.items.map(i => "<li>" + this.inlineMD(i) + "</li>").join("") + `</${list.type}>`);
+			let start = list?.start > 1 ? ` start="${list.start}"` : "";
+			if (list) out.push(`<${list.type}${start}>` + list.items.map(i => "<li>" + this.inlineMD(i) + "</li>").join("") + `</${list.type}>`);
 			list = null;
 		};
 		for (let line of lines) {
@@ -1244,13 +1305,13 @@ Zotero.PaperBuddy = {
 				}
 				list.items.push(m[1]);
 			}
-			else if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) {
+			else if ((m = line.match(/^\s*(\d+)[.)]\s+(.*)$/))) {
 				flushPara();
 				if (!list || list.type !== "ol") {
 					flushList();
-					list = { type: "ol", items: [] };
+					list = { type: "ol", start: Number(m[1]), items: [] };
 				}
-				list.items.push(m[1]);
+				list.items.push(m[2]);
 			}
 			else if ((m = line.match(/^\s*>\s?(.*)$/))) {
 				flushPara();
@@ -1296,9 +1357,8 @@ Zotero.PaperBuddy = {
 		let parent = Zotero.Items.getByLibraryAndKey(libraryID, parentKey);
 		if (!parent || !parent.isRegularItem()) return;
 		let threads = Object.values(this.store.threads)
-			.filter(t => t.libraryID === libraryID && t.parentKey === parentKey
-				&& t.messages.some(m => m.role === "assistant"))
-			.sort((a, b) => (a.sortIndex || "").localeCompare(b.sortIndex || "") || a.createdAt - b.createdAt);
+			.filter(t => t.libraryID === libraryID && t.parentKey === parentKey && this.hasAnswer(t))
+			.sort(this.bySortIndex);
 
 		let storeKey = libraryID + "/" + parentKey;
 		let noteKey = this.store.notes[storeKey];
@@ -1398,20 +1458,11 @@ Zotero.PaperBuddy = {
 	},
 
 	threadsForItem(item) {
-		if (!item) return [];
-		let keys;
-		if (item.isRegularItem()) {
-			keys = new Set(item.getAttachments().map(id => Zotero.Items.get(id)).filter(Boolean).map(a => a.key));
-		}
-		else if (item.isAttachment()) {
-			keys = new Set([item.key]);
-		}
-		else {
-			return [];
-		}
+		let keys = new Set(this.attachmentsForItem(item).map(a => a.key));
+		if (!keys.size) return [];
 		return Object.values(this.store.threads)
 			.filter(t => t.libraryID === item.libraryID && keys.has(t.attachmentKey))
-			.sort((a, b) => (a.sortIndex || "").localeCompare(b.sortIndex || "") || a.createdAt - b.createdAt);
+			.sort(this.bySortIndex);
 	},
 
 	isExpanded(thread, newestID) {
@@ -1436,6 +1487,16 @@ Zotero.PaperBuddy = {
 			}
 			return el;
 		};
+		// A link that runs an action instead of navigating
+		h.link = (text, action, attrs = {}) => h("a", {
+			href: "#",
+			class: "pb-link",
+			...attrs,
+			onclick: (e) => {
+				e.preventDefault();
+				action();
+			},
+		}, text);
 
 		let threads = this.threadsForItem(item);
 		let drafts = this.draftsForItem(item);
@@ -1510,30 +1571,26 @@ Zotero.PaperBuddy = {
 			menulist));
 
 		let pdf = this.pdfAttachmentFor(item);
-		if (pdf && threads.some(t => t.messages.some(m => m.role === "assistant"))) {
+		if (pdf && threads.some(t => this.hasAnswer(t))) {
 			let status = this.exportStatus.get(item.id);
 			root.append(h("div", { class: "pb-export-row" },
-				h("a", {
-					href: "#",
-					class: "pb-link",
-					title: "Save a copy of the PDF with your highlights. Each question's comment also holds the answer, so it shows as a note at that passage in any PDF viewer.",
-					onclick: (e) => {
-						e.preventDefault();
-						this.exportPDF(item, doc.defaultView);
-					},
-				}, "Export PDF with answers…"),
+				h.link("Export PDF with answers…", () => this.exportPDF(item, doc.defaultView), {
+					title: "Save a copy of the PDF with your annotations, and each question and its answers in a column next to the page.",
+				}),
 				status ? h("span", { class: "pb-export-status" }, status.text) : null,
-				status?.path ? h("a", {
-					href: "#",
-					class: "pb-link",
-					onclick: (e) => {
-						e.preventDefault();
-						Zotero.File.reveal(status.path);
-					},
-				}, "Show file") : null));
+				status?.path ? h.link("Show file", () => Zotero.File.reveal(status.path)) : null));
 		}
 
+		// Redrawing replaces the follow-up box, so put the cursor back if someone is typing in it
+		let typing = body.contains(doc.activeElement) ? doc.activeElement : null;
+		let typingIn = typing?.dataset.pbThread;
+		let selection = typingIn ? [typing.selectionStart, typing.selectionEnd] : null;
 		body.replaceChildren(root);
+		if (typingIn) {
+			let input = [...root.querySelectorAll(".pb-input")].find(el => el.dataset.pbThread === typingIn);
+			input?.focus();
+			input?.setSelectionRange(...selection);
+		}
 		// Select again now that the menulist is in the document and fully set up
 		menulist.value = this.choiceValue(this.currentChoice());
 	},
@@ -1554,7 +1611,7 @@ Zotero.PaperBuddy = {
 			card.append(h("div", { class: "pb-quote", style: `border-left-color: ${color}` }, a.annotationText));
 		}
 		card.append(h("div", { class: "pb-msg pb-user" },
-			h("span", { class: "pb-who" }, "You "), (a.annotationComment || "").trim()));
+			h("span", { class: "pb-who" }, "You "), this.plainComment(a).trim()));
 		card.append(h("div", { class: "pb-actions" },
 			h("button", {
 				class: "pb-ask",
@@ -1591,14 +1648,7 @@ Zotero.PaperBuddy = {
 			dot,
 			h("span", { class: "pb-page" }, pageLabel),
 			h("span", { class: "pb-spacer" }),
-			h("a", {
-				href: "#",
-				class: "pb-link",
-				onclick: (e) => {
-					e.preventDefault();
-					this.showInPDF(t);
-				},
-			}, "Show in PDF"),
+			h.link("Show in PDF", () => this.showInPDF(t)),
 			h("button", {
 				class: "pb-icon-button",
 				title: "Collapse",
@@ -1634,16 +1684,11 @@ Zotero.PaperBuddy = {
 					let open = this.openAnswers.has(key);
 					if (!open) answer.classList.add("pb-clamped");
 					card.append(answer);
-					card.append(h("a", {
-						href: "#",
-						class: "pb-link pb-more",
-						onclick: (e) => {
-							e.preventDefault();
-							if (open) this.openAnswers.delete(key);
-							else this.openAnswers.add(key);
-							this.refreshSections();
-						},
-					}, open ? "Show less" : "Show more"));
+					card.append(h.link(open ? "Show less" : "Show more", () => {
+						if (open) this.openAnswers.delete(key);
+						else this.openAnswers.add(key);
+						this.refreshSections();
+					}, { class: "pb-link pb-more" }));
 					return;
 				}
 				card.append(answer);
@@ -1669,11 +1714,15 @@ Zotero.PaperBuddy = {
 				type: "text",
 				placeholder: "Ask a follow-up…",
 				"aria-label": "Follow-up question",
+				"data-pb-thread": t.id,
+				oninput: () => this.followUpDrafts.set(t.id, input.value),
 			});
+			input.value = this.followUpDrafts.get(t.id) || "";
 			let send = () => {
 				let v = input.value;
 				if (!v.trim()) return;
 				input.value = "";
+				this.followUpDrafts.delete(t.id);
 				this.followUp(t.id, v).catch(e => Zotero.logError(e));
 			};
 			input.addEventListener("keydown", (e) => {
@@ -1693,31 +1742,12 @@ Zotero.PaperBuddy = {
 				}, "↑")));
 			let last = [...t.messages].reverse().find(m => m.role === "assistant");
 			card.append(h("div", { class: "pb-actions pb-small" },
-				h("a", {
-					href: "#",
-					class: "pb-link",
-					onclick: (e) => {
-						e.preventDefault();
-						this.askAgain(t.id);
-					},
-				}, "Ask again"),
-				last ? h("a", {
-					href: "#",
-					class: "pb-link",
-					onclick: (e) => {
-						e.preventDefault();
-						Zotero.Utilities.Internal.copyTextToClipboard(last.content);
-					},
-				}, "Copy answer") : null,
-				h("a", {
-					href: "#",
-					class: "pb-link",
-					onclick: (e) => {
-						e.preventDefault();
-						this.confirmingRemove = t.id;
-						this.refreshSections();
-					},
-				}, "Delete")));
+				h.link("Ask again", () => this.askAgain(t.id)),
+				last ? h.link("Copy answer", () => Zotero.Utilities.Internal.copyTextToClipboard(last.content)) : null,
+				h.link("Delete", () => {
+					this.confirmingRemove = t.id;
+					this.refreshSections();
+				})));
 			if (this.confirmingRemove === t.id) {
 				card.append(h("div", { class: "pb-confirm" },
 					h("span", {}, "Delete this question, its answers and the highlight in the PDF?"),
@@ -1775,6 +1805,7 @@ Zotero.PaperBuddy = {
 		// Erasing usually drops the thread already, through the delete notifier
 		delete this.store.threads[threadID];
 		this.expanded.delete(threadID);
+		this.followUpDrafts.delete(threadID);
 		this.changed(null);
 		this.writeNoteSoon(thread);
 	},
@@ -1785,7 +1816,7 @@ Zotero.PaperBuddy = {
 		if (!item) return null;
 		if (item.isPDFAttachment?.()) return item;
 		if (!item.isRegularItem?.()) return null;
-		let pdfs = item.getAttachments().map(id => Zotero.Items.get(id)).filter(a => a && a.isPDFAttachment?.());
+		let pdfs = this.attachmentsForItem(item).filter(a => a.isPDFAttachment?.());
 		let asked = new Set(Object.values(this.store.threads).filter(t => t.libraryID === item.libraryID).map(t => t.attachmentKey));
 		return pdfs.find(a => asked.has(a.key)) || pdfs[0] || null;
 	},
@@ -1806,9 +1837,9 @@ Zotero.PaperBuddy = {
 
 	// The comment a highlight gets in the exported PDF: the question, then the answers
 	exportComment(annotation) {
-		let comment = (annotation.annotationComment || "").replace(/<\/?(i|b|sub|sup)>/g, "");
+		let comment = this.plainComment(annotation);
 		let thread = this.getThread(this.threadID(annotation));
-		if (!thread || !thread.messages.some(m => m.role === "assistant")) return comment;
+		if (!this.hasAnswer(thread)) return comment;
 		let parts = [];
 		thread.messages.forEach((m, i) => {
 			if (m.role === "user") {
@@ -1834,7 +1865,7 @@ Zotero.PaperBuddy = {
 
 	// The boxes drawn in the margin next to an answered highlight
 	marginBlocks(annotation, thread) {
-		let comment = (annotation.annotationComment || "").replace(/<\/?(i|b|sub|sup)>/g, "").trim();
+		let comment = this.plainComment(annotation).trim();
 		let blocks = [];
 		thread.messages.forEach((m, i) => {
 			if (m.role === "user") {
@@ -1854,7 +1885,7 @@ Zotero.PaperBuddy = {
 		let notes = [];
 		for (let a of annotations) {
 			let thread = this.getThread(this.threadID(a));
-			if (!thread || !thread.messages.some(m => m.role === "assistant")) continue;
+			if (!this.hasAnswer(thread)) continue;
 			let position;
 			try {
 				position = JSON.parse(a.annotationPosition);
@@ -1905,7 +1936,7 @@ Zotero.PaperBuddy = {
 				authorName: a.annotationAuthorName || Zotero.Users.getName(a.createdByUserID) || "",
 				// A highlight with a complete box in the margin keeps just the question as its comment
 				comment: margin.complete.has(a.key)
-					? (a.annotationComment || "").replace(/<\/?(i|b|sub|sup)>/g, "")
+					? this.plainComment(a)
 					: this.exportComment(a),
 				color: a.annotationColor,
 				position: JSON.parse(a.annotationPosition),

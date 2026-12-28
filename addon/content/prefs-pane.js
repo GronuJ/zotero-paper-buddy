@@ -48,9 +48,8 @@
 	}
 
 	function showKeyOwner() {
-		let local = provider() === "openai" && buddy().isLocalURL(buddy().baseURL);
 		setLabel("pb-key-for", `For ${keyOwner()}. Stored in Zotero's password manager, not in the settings file.`
-			+ (local ? " Local servers usually don't need a key." : ""));
+			+ (buddy().keyOptional ? " Local servers usually don't need a key." : ""));
 	}
 
 	// Who the key field is for: Anthropic, or the host of the OpenAI-compatible URL
