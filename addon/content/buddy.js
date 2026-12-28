@@ -668,13 +668,26 @@ Zotero.PaperBuddy = {
 			label: "Ask Paper Buddy",
 			onCommand: () => {
 				let libraryID = reader._item.libraryID;
-				for (let key of params.ids) {
-					let item = Zotero.Items.getByLibraryAndKey(libraryID, key);
-					if (!item || !item.isAnnotation()) continue;
-					this.ask(item, { fresh: true }).catch(e => Zotero.logError(e));
-				}
+				let items = params.ids.map(key => Zotero.Items.getByLibraryAndKey(libraryID, key))
+					.filter(item => item?.isAnnotation() && this.getThread(this.threadID(item))?.status !== "pending");
+				let answered = items.filter(item => this.hasAnswer(this.getThread(this.threadID(item)))).length;
+				if (answered && !this.confirmReplace(answered, reader._window)) return;
+				for (let item of items) this.ask(item, { fresh: true }).catch(e => Zotero.logError(e));
 			},
 		});
+	},
+
+	// Asking again starts a new conversation, so the old answers and follow-ups are lost
+	confirmReplace(count, win) {
+		return Zotero.Prompt.confirm({
+			window: win,
+			title: "Paper Buddy",
+			text: count === 1
+				? "This highlight already has an answer. Ask again and replace the whole conversation?"
+				: `${count} of these highlights already have answers. Ask again and replace their conversations?`,
+			button0: "Ask Again",
+			button1: Zotero.Prompt.BUTTON_TITLE_CANCEL,
+		}) === 0;
 	},
 
 	// "Ask about this…" box in the popup that appears when text is selected in the PDF
@@ -871,6 +884,7 @@ Zotero.PaperBuddy = {
 
 	// Requests go out one at a time, which keeps rate-limited providers happy
 	run(thread) {
+		if (this.confirmingRemove === thread.id) this.confirmingRemove = null;
 		thread.status = "pending";
 		thread.error = null;
 		this.changed(thread);
@@ -1570,8 +1584,7 @@ Zotero.PaperBuddy = {
 			h("span", { class: "pb-model-label" }, "Model"),
 			menulist));
 
-		let pdf = this.pdfAttachmentFor(item);
-		if (pdf && threads.some(t => this.hasAnswer(t))) {
+		if (this.answeredPDF(item)) {
 			let status = this.exportStatus.get(item.id);
 			root.append(h("div", { class: "pb-export-row" },
 				h.link("Export PDF with answers…", () => this.exportPDF(item, doc.defaultView), {
@@ -1699,14 +1712,21 @@ Zotero.PaperBuddy = {
 			card.append(h("div", { class: "pb-pending" },
 				h("span", { class: "pb-spinner", style: `border-top-color: ${this.questionColor}` }),
 				t.error ? t.error : "Asking…"));
+			return card;
 		}
-		else if (t.status === "error") {
+
+		let deleteLink = h.link("Delete", () => {
+			this.confirmingRemove = t.id;
+			this.refreshSections();
+		});
+		if (t.status === "error") {
 			card.append(h("div", { class: "pb-error" }, t.error || "Something went wrong."));
 			card.append(h("div", { class: "pb-actions" },
 				h("button", { class: "pb-button", onclick: () => this.retry(t.id) }, "Retry"),
 				/API key|model name|base URL/.test(t.error || "")
 					? h("button", { class: "pb-button", onclick: () => this.openPreferences() }, "Open settings")
-					: null));
+					: null,
+				deleteLink));
 		}
 		else if (t.status === "done") {
 			let input = h("input", {
@@ -1744,29 +1764,28 @@ Zotero.PaperBuddy = {
 			card.append(h("div", { class: "pb-actions pb-small" },
 				h.link("Ask again", () => this.askAgain(t.id)),
 				last ? h.link("Copy answer", () => Zotero.Utilities.Internal.copyTextToClipboard(last.content)) : null,
-				h.link("Delete", () => {
-					this.confirmingRemove = t.id;
-					this.refreshSections();
-				})));
-			if (this.confirmingRemove === t.id) {
-				card.append(h("div", { class: "pb-confirm" },
-					h("span", {}, "Delete this question, its answers and the highlight in the PDF?"),
-					h("span", { class: "pb-confirm-buttons" },
-						h("button", {
-							class: "pb-button pb-danger",
-							onclick: () => {
-								this.confirmingRemove = null;
-								this.removeThread(t.id).catch(e => Zotero.logError(e));
-							},
-						}, "Delete"),
-						h("button", {
-							class: "pb-button",
-							onclick: () => {
-								this.confirmingRemove = null;
-								this.refreshSections();
-							},
-						}, "Cancel"))));
-			}
+				deleteLink));
+		}
+		if (this.confirmingRemove === t.id) {
+			card.append(h("div", { class: "pb-confirm" },
+				h("span", {}, this.hasAnswer(t)
+					? "Delete this question, its answers and the highlight in the PDF?"
+					: "Delete this question and the highlight in the PDF?"),
+				h("span", { class: "pb-confirm-buttons" },
+					h("button", {
+						class: "pb-button pb-danger",
+						onclick: () => {
+							this.confirmingRemove = null;
+							this.removeThread(t.id).catch(e => Zotero.logError(e));
+						},
+					}, "Delete"),
+					h("button", {
+						class: "pb-button",
+						onclick: () => {
+							this.confirmingRemove = null;
+							this.refreshSections();
+						},
+					}, "Cancel"))));
 		}
 		return card;
 	},
@@ -1812,13 +1831,12 @@ Zotero.PaperBuddy = {
 
 	// ---------------------------------------------------------------- export
 
-	pdfAttachmentFor(item) {
-		if (!item) return null;
-		if (item.isPDFAttachment?.()) return item;
-		if (!item.isRegularItem?.()) return null;
-		let pdfs = this.attachmentsForItem(item).filter(a => a.isPDFAttachment?.());
-		let asked = new Set(Object.values(this.store.threads).filter(t => t.libraryID === item.libraryID).map(t => t.attachmentKey));
-		return pdfs.find(a => asked.has(a.key)) || pdfs[0] || null;
+	// The item's PDF that has answers to export, if there is one
+	answeredPDF(item) {
+		let answered = new Set(Object.values(this.store.threads)
+			.filter(t => t.libraryID === item?.libraryID && this.hasAnswer(t))
+			.map(t => t.attachmentKey));
+		return this.attachmentsForItem(item).find(a => a.isPDFAttachment() && answered.has(a.key)) || null;
 	},
 
 	markdownToText(md) {
@@ -1967,7 +1985,7 @@ Zotero.PaperBuddy = {
 	},
 
 	async exportPDF(item, win) {
-		let attachment = this.pdfAttachmentFor(item);
+		let attachment = this.answeredPDF(item);
 		if (!attachment) return;
 		try {
 			let { FilePicker } = ChromeUtils.importESModule("chrome://zotero/content/modules/filePicker.mjs");

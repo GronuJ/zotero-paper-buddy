@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Setup and settings
+    url: https://github.com/GronuJ/zotero-paper-buddy#getting-started
+    about: How to add a key, choose a model and connect your own server

@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Reporting bugs and ideas
 
-Open an [issue](https://github.com/GronuJ/zotero-paper-buddy/issues). For bugs, include your Zotero version, the plugin version, your provider and model, and any other plugins that change the PDF reader. Remove API keys from anything you paste.
+Open an [issue](https://github.com/GronuJ/zotero-paper-buddy/issues/new/choose) and fill in the form. Remove API keys from anything you paste.
 
 ## Project layout
 
@@ -20,7 +20,8 @@ addon/                  Everything that ships in the .xpi
   content/margin-notes.js Draws the Q&A margin column for "Export PDF with answers"
   content/lib/          pdf-lib 1.17.1 (MIT), unmodified dist/pdf-lib.min.js from npm
   locale/en-US/         Fluent strings
-docs/images/            Screenshots for the README
+CHANGELOG.md            What changed in each version
+docs/images/            Screenshots for the README, and the preview image for GitHub
 scripts/build.mjs       Builds the .xpi and update.json into build/
 scripts/release.mjs     Bumps the version, tags and pushes a release
 ```
@@ -51,7 +52,8 @@ Tips for faster iteration:
 1. Fork the repository and create a branch from `main`.
 2. Keep each pull request to one change, and describe what you tested in Zotero (version, provider, what you clicked).
 3. Run `npm run check` before pushing. CI runs the same check and a build on every pull request.
-4. Don't change the version in `addon/manifest.json`. That happens when a release is made.
+4. If people using the plugin will notice the change, add a line under "Unreleased" in `CHANGELOG.md`.
+5. Don't change the version in `addon/manifest.json`. That happens when a release is made.
 
 Please match the existing code style: tabs for indentation, double quotes, and short comments only where the code isn't obvious.
 
@@ -66,7 +68,7 @@ Every release is delivered to all users automatically. Installed copies check th
    npm run release -- minor    # 0.6.2 -> 0.7.0, new features
    npm run release -- major    # 0.6.2 -> 1.0.0
    ```
-   This bumps `version` in `addon/manifest.json`, runs the checks, commits "Release vX.Y.Z", tags `vX.Y.Z` and pushes both. Add `--no-push` to only commit and tag locally.
+   This bumps `version` in `addon/manifest.json`, puts the version and date on the "Unreleased" part of `CHANGELOG.md`, runs the checks, commits "Release vX.Y.Z", tags `vX.Y.Z` and pushes both. Add `--no-push` to only commit and tag locally.
 3. The Release workflow checks that the tag matches the manifest, builds the `.xpi` and `update.json`, writes release notes from the commit messages since the last release, and publishes the release.
 
 Zotero installs the update within about a day, or right away through **Settings › Paper Buddy › Check for updates**.

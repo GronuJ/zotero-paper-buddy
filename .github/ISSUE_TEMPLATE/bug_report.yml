@@ -1,0 +1,62 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting this. Please remove API keys from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Highlight a passage and …
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: zotero
+    attributes:
+      label: Zotero version
+      description: Shown under Help › About Zotero.
+      placeholder: "11.0"
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: Paper Buddy version
+      description: Shown under Tools › Plugins.
+      placeholder: "0.8.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Provider and model
+      placeholder: Anthropic, GWDG SAIA, Ollama, …
+  - type: input
+    id: plugins
+    attributes:
+      label: Other plugins that change the PDF reader
+      placeholder: Ethereal Style, …
+  - type: textarea
+    id: log
+    attributes:
+      label: Error output
+      description: Anything relevant from Help › Debug Output Logging.
+      render: text
