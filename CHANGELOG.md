@@ -4,14 +4,10 @@ What changed for people using Paper Buddy. The downloads are on the [releases pa
 
 ## Unreleased
 
-- New logo, in the plugin list and the side panel.
-- Failed questions can be deleted from the panel.
-- "Ask Paper Buddy" in the right-click menu asks before it replaces a conversation that already has answers.
-- The export link only appears when the PDF itself has answers.
-
 ## 0.8.3 (2026-12-28)
 
 - Works with Zotero 11, including changing and removing saved API keys.
+- New logo, in the plugin list and the side panel.
 - Answers can cite the right pages, because the model now sees page numbers.
 - Questions about figures in long papers use the text around the figure.
 - Models are asked to write math without LaTeX, and the exported PDF prints roots, subscripts and superscripts correctly.
@@ -20,6 +16,9 @@ What changed for people using Paper Buddy. The downloads are on the [releases pa
 - Automatic asking ignores highlights that arrive through sync.
 - A late answer can no longer overwrite newer conversations after an update.
 - Numbered lists keep their numbering, and formatted comments no longer show their tags.
+- Failed questions can be deleted from the panel.
+- "Ask Paper Buddy" in the right-click menu asks before it replaces a conversation that already has answers.
+- The export link only appears when the PDF itself has answers.
 
 ## 0.8.2 (2026-12-03)
 
