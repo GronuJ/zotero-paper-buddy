@@ -13,7 +13,7 @@
       "id": "paper-buddy@gronuj.github.io",
       "update_url": "https://github.com/GronuJ/zotero-paper-buddy/releases/latest/download/update.json",
       "strict_min_version": "7.0",
-      "strict_max_version": "10.*"
+      "strict_max_version": "11.*"
     }
   },
   "homepage_url": "https://github.com/GronuJ/zotero-paper-buddy"

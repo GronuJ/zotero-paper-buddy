@@ -112,7 +112,11 @@ var PBMarginNotes = {
 
 	clean(text, charset) {
 		let out = "";
-		for (let ch of String(text || "").normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ")) {
+		text = String(text || "").normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ")
+			.replace(/√([\p{L}\p{N}]+)/gu, "sqrt($1)")
+			// Superscripts the font lacks: 10⁻⁴ becomes 10^-4, while x² stays as it is
+			.replace(/[¹²³\u2070-\u207f]+/g, run => ([...run].every(c => charset.has(c.codePointAt(0))) ? run : "^" + run.normalize("NFKD")));
+		for (let ch of text) {
 			if (ch === "\n" || charset.has(ch.codePointAt(0))) {
 				out += ch;
 				continue;
@@ -121,8 +125,8 @@ var PBMarginNotes = {
 				out += this.REPLACEMENTS[ch];
 				continue;
 			}
-			// Drop accents the font lacks, otherwise a placeholder
-			let base = ch.normalize("NFD").replace(/[̀-ͯ]/g, "");
+			// Drop accents and subscripts the font lacks, otherwise a placeholder
+			let base = ch.normalize("NFKD").replace(/[̀-ͯ]/g, "");
 			out += base && [...base].every(c => charset.has(c.codePointAt(0))) ? base : (/\p{C}/u.test(ch) ? "" : "?");
 		}
 		return out;

@@ -6,11 +6,13 @@
 
 Paper Buddy adds an AI reading companion to Zotero's PDF reader. When a sentence is unclear, a method looks shaky or a figure doesn't add up, ask about it without leaving the page. The model reads the whole paper, so its answers refer to what the paper actually says, with page numbers. Each answer stays attached to the highlight it belongs to.
 
-It works with Claude and with any OpenAI-compatible API, from GWDG SAIA to a model running on your own machine. You bring your own key. Supports Zotero 7 to 10.
+It works with Claude and with any OpenAI-compatible API, from GWDG SAIA to a model running on your own machine. You bring your own key. Supports Zotero 7 to 11.
 
 **[Download the latest release](https://github.com/GronuJ/zotero-paper-buddy/releases/latest)**
 
 > A community plugin, not made or endorsed by Anthropic or the Zotero project.
+
+![A highlighted sentence in "Attention Is All You Need", with the question "Why sqrt(dk), not dk?" and its answer in the Paper Buddy panel](docs/images/answer.png)
 
 ## What it does
 
@@ -22,21 +24,39 @@ It works with Claude and with any OpenAI-compatible API, from GWDG SAIA to a mod
 - **Keeps a record.** All Q&A on a paper is also saved in a note on the paper, which syncs with your library and imports into Obsidian.
 - **Your choice of model.** Switch models from a dropdown in the panel. It lists Claude models, any models you've set up in the [pi](https://pi.dev) CLI, and whatever your OpenAI-compatible endpoint serves.
 
+## See it in action
+
+These screenshots show Paper Buddy on [Attention Is All You Need](https://arxiv.org/abs/1706.03762) in Zotero, with unedited answers from Qwen 3.5 on GWDG SAIA.
+
+**Select a passage and ask.** The question box sits in Zotero's own highlight popup.
+
+<img src="docs/images/ask.png" width="620" alt="Zotero's popup for selected text, with a question typed into the Paper Buddy box">
+
+**Question a claim, follow up, or ask about a figure.**
+
+| Follow-ups | Figures |
+|:---:|:---:|
+| <img src="docs/images/follow-up.png" width="320" alt="Asked whether the authors tested a claim, the model says no and points to Table 3, then answers a follow-up"> | <img src="docs/images/figure.png" width="320" alt="A question about a selected figure, answered with the page that explains it"> |
+
+**Share it.** The exported PDF puts each question and answer next to its passage.
+
+<img src="docs/images/export.png" width="720" alt="A page of the exported PDF, with questions and answers in a column to the right of the page">
+
 ## Getting started
 
 1. **Install.** Download the `.xpi` file from the [latest release](https://github.com/GronuJ/zotero-paper-buddy/releases/latest). In Firefox, right-click the link and choose **Save Link As…**, or Firefox tries to install it itself. In Zotero, open **Tools › Plugins**, click the gear icon, choose **Install Plugin From File…** and pick the file.
-2. **Add a key.** Open **Zotero › Settings › Paper Buddy** (on Windows and Linux, **Edit › Settings › Paper Buddy**). Pick a model, paste your API key, and click **Save key** and then **Test**. See [Providers](#providers) for where to get a key.
+2. **Add a key.** Open **Zotero › Settings › Paper Buddy** (on Windows and Linux, **Edit › Settings › Paper Buddy**). Pick a model, paste your API key and click **Test**, which saves the key and tries it. See [Providers](#providers) for where to get a key.
 3. **Ask.** Open a PDF, select a passage and type your question into **Ask about this…**. The answer appears in the **Paper Buddy** section of the right-hand pane.
 
 Paper Buddy updates itself. Zotero checks for new versions about once a day, and **Settings › Paper Buddy › Check for updates** checks right away.
 
 ## Providers
 
-**Claude (Anthropic).** Create a key in the [Anthropic Console](https://console.anthropic.com/settings/keys) and choose **Anthropic** as the provider. The default model is `claude-opus-5-5`; you can pick another from the list or type any model ID.
+**Claude (Anthropic).** Create a key in the [Anthropic Console](https://console.anthropic.com/settings/keys) and pick a Claude model from the list. The default is `claude-opus-5-5`. To use a model that isn't listed, click **Set up a model by hand…** and type its ID.
 
-**GWDG SAIA, Ollama, llama.cpp or another OpenAI-compatible API.** Choose **OpenAI-compatible** and set the base URL:
+**GWDG SAIA, Ollama, llama.cpp or another OpenAI-compatible API.** Click **Set up a model by hand…**, choose **OpenAI-compatible** and enter the server URL:
 
-| Service | Base URL |
+| Service | Server URL |
 |---|---|
 | GWDG SAIA ([get a key](https://docs.hpc.gwdg.de/services/ai-services/saia/index.html)) | `https://chat-ai.academiccloud.de/v1` |
 | Ollama | `http://localhost:11434/v1` |
@@ -48,7 +68,7 @@ Click **Refresh list** to load the models the endpoint serves, then pick one. Ea
 
 ## Using it
 
-**Other ways to ask.** Any highlight in your question color that has a comment appears in the panel as "Not asked yet", with **Ask** and **Ask all** buttons. You can also right-click an annotation and choose **Ask Paper Buddy**. Or turn on **Send questions automatically**, and commented highlights are sent once you stop typing.
+**Other ways to ask.** Any highlight in your question color that has a comment appears in the panel as "Not asked yet", with **Ask** and **Ask all** buttons. You can also right-click an annotation and choose **Ask Paper Buddy**. Or turn on **Ask automatically when I stop typing a comment**. This only applies to highlights you comment on this computer, not to ones that arrive through sync.
 
 **Follow-ups.** Each highlight is its own conversation. A follow-up sends the highlight, the paper and the conversation so far, so the model sees its earlier answers. **Ask again** starts the conversation over.
 
@@ -69,13 +89,13 @@ Click **Refresh list** to load the models the endpoint serves, then pick one. Ea
 
 | Setting | Default | What it does |
 |---|---|---|
-| Question color | Magenta | Highlights in this color with a comment count as questions |
-| Answer length | Short | Short (2-4 sentences), Medium or Detailed |
 | Effort | High | How much Claude thinks before answering (Anthropic only) |
-| Send questions automatically | Off | Sends a commented highlight a few seconds after you stop typing |
-| Send the whole paper as context | On | Includes the paper's full text with each question |
-| Save answers in a note | On | Keeps the "Paper Buddy Q&A" note on the paper up to date |
-| Instructions for the model | Empty | Your own system prompt. Leave empty for the default |
+| Question color | Magenta | Highlights in this color with a comment count as questions |
+| Answer length | Short | Short (2–4 sentences), Medium or Detailed |
+| Send the full text of the paper with each question | On | Lets the model use the whole paper, not just the highlight |
+| Keep a "Paper Buddy Q&A" note on each paper | On | Saves the questions and answers in a note that syncs |
+| Ask automatically when I stop typing a comment | Off | Sends a commented highlight a few seconds after you stop typing |
+| Custom instructions | Empty | Your own system prompt. Leave it empty for the default |
 
 API keys are stored in Zotero's password manager, not in the settings file.
 
@@ -88,7 +108,8 @@ Nothing leaves your computer until you ask a question. When you do, Paper Buddy 
 - Editing a comment after it has been answered doesn't send it again. Use **Ask again**.
 - Conversations are stored on the computer where you asked them, in `paper-buddy.json` in your Zotero data folder. The Q&A note syncs, but the panel on another computer won't show those conversations.
 - The Q&A note is rewritten whenever an answer changes, so your own edits to it are lost.
-- With OpenAI-compatible models, the paper text is cut to about 48,000 characters around the highlight. The hidden pref `extensions.paperbuddy.maxContextChars` changes that.
+- With OpenAI-compatible models, papers longer than about 48,000 characters are cut to the part around the highlight. The hidden pref `extensions.paperbuddy.maxContextChars` changes that.
+- The panel can't display LaTeX, so models are asked to write math in plain text or Unicode.
 
 ## Contributing
 

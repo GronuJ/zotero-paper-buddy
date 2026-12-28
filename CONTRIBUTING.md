@@ -20,7 +20,9 @@ addon/                  Everything that ships in the .xpi
   content/margin-notes.js Draws the Q&A margin column for "Export PDF with answers"
   content/lib/          pdf-lib 1.17.1 (MIT), unmodified dist/pdf-lib.min.js from npm
   locale/en-US/         Fluent strings
+docs/images/            Screenshots for the README
 scripts/build.mjs       Builds the .xpi and update.json into build/
+scripts/release.mjs     Bumps the version, tags and pushes a release
 ```
 
 The plugin is plain JavaScript with no bundler. Its one dependency, pdf-lib, is vendored as a single file and only loaded when you export a PDF.
