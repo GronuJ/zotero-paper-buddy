@@ -1,14 +1,23 @@
-<img src="addon/content/icons/app-icon.svg" width="88" alt="Paper Buddy icon">
+<div align="center">
+
+<img src="addon/content/icons/app-icon.svg" width="104" alt="Paper Buddy logo">
 
 # Paper Buddy for Zotero
 
 **Highlight a passage, ask your question, and read the answer right next to the paper.**
 
+[![Latest release](https://img.shields.io/github/v/release/GronuJ/zotero-paper-buddy?label=release&color=8a3fd1)](https://github.com/GronuJ/zotero-paper-buddy/releases/latest)
+[![Zotero 7 to 11](https://img.shields.io/badge/Zotero-7%20to%2011-cc2936)](https://www.zotero.org)
+[![Check](https://img.shields.io/github/actions/workflow/status/GronuJ/zotero-paper-buddy/check.yml?branch=main&label=check)](https://github.com/GronuJ/zotero-paper-buddy/actions/workflows/check.yml)
+[![MIT license](https://img.shields.io/github/license/GronuJ/zotero-paper-buddy?color=555)](LICENSE)
+
+[Download](https://github.com/GronuJ/zotero-paper-buddy/releases/latest) · [Getting started](#getting-started) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/GronuJ/zotero-paper-buddy/issues/new/choose)
+
+</div>
+
 Paper Buddy adds an AI reading companion to Zotero's PDF reader. When a sentence is unclear, a method looks shaky or a figure doesn't add up, ask about it without leaving the page. The model reads the whole paper, so its answers refer to what the paper actually says, with page numbers. Each answer stays attached to the highlight it belongs to.
 
 It works with Claude and with any OpenAI-compatible API, from GWDG SAIA to a model running on your own machine. You bring your own key. Supports Zotero 7 to 11.
-
-**[Download the latest release](https://github.com/GronuJ/zotero-paper-buddy/releases/latest)**
 
 > A community plugin, not made or endorsed by Anthropic or the Zotero project.
 

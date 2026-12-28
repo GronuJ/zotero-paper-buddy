@@ -1,5 +1,6 @@
-// Bumps the version in addon/manifest.json, commits, tags and pushes. Pushing the tag starts
-// the Release workflow, which builds the .xpi and update.json and publishes the GitHub release.
+// Bumps the version in addon/manifest.json, dates the "Unreleased" part of CHANGELOG.md, commits,
+// tags and pushes. Pushing the tag starts the Release workflow, which builds the .xpi and
+// update.json and publishes the GitHub release.
 // Installed copies then update themselves within about a day.
 //
 // Usage: npm run release -- patch|minor|major|<x.y.z> [--no-push]
@@ -7,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const MANIFEST = "addon/manifest.json";
+const CHANGELOG = "CHANGELOG.md";
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const fail = (message) => {
 	console.error(message);
@@ -40,6 +42,9 @@ if (!newer(next, current)) fail(`${next} is not newer than ${current}.`);
 if (git("tag", "--list", `v${next}`)) fail(`Tag v${next} already exists.`);
 
 writeFileSync(MANIFEST, text.replace(`"version": "${current}"`, `"version": "${next}"`));
+const changelog = readFileSync(CHANGELOG, "utf8");
+const date = new Date().toISOString().slice(0, 10);
+writeFileSync(CHANGELOG, changelog.replace(/^## Unreleased$/m, `## Unreleased\n\n## ${next} (${date})`));
 execFileSync("npm", ["run", "check"], { stdio: "inherit" });
 git("commit", "-am", `Release v${next}`);
 git("tag", "-a", `v${next}`, "-m", `v${next}`);
